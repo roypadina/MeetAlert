@@ -204,7 +204,9 @@ final class Store {
 
     private let testMode = ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1"
     @ObservationIgnored private lazy var ekStore = EKEventStore()  // never touched in test mode
-    var config = Config() { didSet { saveConfig() } }  // Settings GUI + config.json both write here
+    var config = Config() {  // Settings GUI + config.json both write here
+        didSet { saveConfig(keychain: oldValue.ntfyToken != config.ntfyToken || oldValue.ntfyFallbackURL != config.ntfyFallbackURL) }
+    }
     private var secretsLoaded = false
     private var persisted = Persisted()
     private var testMeetings: [Meeting] = []
@@ -946,13 +948,16 @@ final class Store {
         config = decoded
     }
 
-    private func saveConfig() {
-        if secretsLoaded {
+    private func saveConfig(keychain: Bool = true) {
+        // File first: Keychain.set waits on /usr/bin/security, which spins the run loop; a tick() in that
+        // window re-reads config.json, and a stale file there reverted the change (1.12.0 menu-bar pickers).
+        if let data = try? JSONEncoder().encode(config) {
+            try? data.write(to: storageDirectory.appendingPathComponent("config.json"), options: .atomic)
+        }
+        if keychain, secretsLoaded {  // only on a secret change: each call spawns /usr/bin/security
             Keychain.set(Keychain.tokenService, config.ntfyToken)
             Keychain.set(Keychain.fallbackService, config.ntfyFallbackURL)
         }
-        guard let data = try? JSONEncoder().encode(config) else { return }
-        try? data.write(to: storageDirectory.appendingPathComponent("config.json"), options: .atomic)
     }
 
     private func loadState() {
