@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-07
+
+### Fixed
+- Settings → Menu Bar: picking Time only or Minimal now sticks. In 1.12.0 the choice snapped back to Time and title right away.
+
 ## [1.12.0] - 2026-12-07
 
 ### Added
