@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-07
+
+### Changed
+- The occasional support card now waits until you're settled: never while you're typing, a menu is open, you're on a call, an alert or snooze is still pending, or the Mac just woke up.
+- An unanswered support card closes by itself after 5 minutes (2 if you walk away) or when a call starts, and counts as "Ask me in 2 weeks".
+- The card shows only numbers MeetAlert actually measured: the title is now "N meetings caught" and the placeholder "Sorry, joining now" row is gone.
+
 ## [1.12.1] - 2026-12-07
 
 ### Fixed

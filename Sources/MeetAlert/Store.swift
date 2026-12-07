@@ -211,6 +211,7 @@ final class Store {
     private var persisted = Persisted()
     private var testMeetings: [Meeting] = []
     private var escalationTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var lastWake = Date.distantPast  // the Ko-fi card waits 5 min after a wake
     private var timer: Timer?
     private var accessResolved = false  // true once requestFullAccessToEvents has completed (either way)
     private var agendaSending = false  // in-flight guard: a publish slower than one 30s tick must not double-send
@@ -257,7 +258,7 @@ final class Store {
             Task { @MainActor in self?.tick() }  // display plugged/unplugged → maybe another menu-bar mode
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+            Task { @MainActor in self?.lastWake = Date(); self?.tick() }
         }
     }
 
@@ -322,8 +323,11 @@ final class Store {
     /// `visible` = meetings in progress or ahead (tick's list).
     private func maybeShowSupportPrompt(_ visible: [Meeting], now: Date) {
         guard let after = supportPromptAfter, now >= after else { return }
-        // Not now: an alert on screen, setup, or nobody at the desk — keep the chance and retry next tick.
-        guard showingAlerts.isEmpty, !WelcomeWindow.isShowing, !supportPromptShowing, !isAway() else { return }
+        // Not now: an alert on screen or still coming (snooze, phone escalation), setup, nobody at the desk,
+        // just woken, or not settled (typing, menu, mouse held, a call) — keep the chance and retry next tick.
+        guard showingAlerts.isEmpty, escalationTasks.isEmpty, !persisted.snoozedUntil.values.contains(where: { $0 > now }),
+              !WelcomeWindow.isShowing, !supportPromptShowing, !isAway(),
+              now.timeIntervalSince(lastWake) > 5 * 60, SupportPanel.settled() else { return }
         supportPromptAfter = nil  // one try per meeting end
         // In a meeting, or one starts within 15 min: skip; the next alerted meeting's end tries again.
         guard !visible.contains(where: { $0.start <= now.addingTimeInterval(15 * 60) }),
