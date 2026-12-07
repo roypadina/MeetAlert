@@ -66,6 +66,7 @@ final class SettingsWindow {
             add(tabs, "Ignore", "bell.slash", IgnoreTab(store: store), height: 600)
             add(tabs, "Calendars", "calendar", CalendarsTab(store: store), height: 420)
             add(tabs, "Phone", "bell.and.waves.left.and.right", PhoneTab(store: store), height: 600)
+            add(tabs, "Menu Bar", "menubar.rectangle", MenuBarTab(store: store), height: 240)
             if let last = UserDefaults.standard.string(forKey: SettingsTabs.lastTabKey),  // reopen on the last pane (SET-3)
                let index = tabs.tabViewItems.firstIndex(where: { $0.label == last }) {
                 tabs.selectedTabViewItemIndex = index
