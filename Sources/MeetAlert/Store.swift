@@ -258,7 +258,13 @@ final class Store {
             Task { @MainActor in self?.tick() }  // display plugged/unplugged → maybe another menu-bar mode
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.lastWake = Date(); self?.tick() }
+            Task { @MainActor in
+                guard let self else { return }
+                self.lastWake = Date()
+                // A card left up across sleep would greet the user on wake: count it as "Ask me in 2 weeks".
+                if self.supportPromptShowing { SupportPanel.respond(.snooze); SupportPanel.close() }
+                self.tick()
+            }
         }
     }
 
@@ -323,6 +329,8 @@ final class Store {
     /// `visible` = meetings in progress or ahead (tick's list).
     private func maybeShowSupportPrompt(_ visible: [Meeting], now: Date) {
         guard let after = supportPromptAfter, now >= after else { return }
+        // Not settled within 30 min of the meeting's end: drop this chance; the next alerted meeting brings another.
+        guard now < after.addingTimeInterval(30 * 60) else { supportPromptAfter = nil; return }
         // Not now: an alert on screen or still coming (snooze, phone escalation), setup, nobody at the desk,
         // just woken, or not settled (typing, menu, mouse held, a call) — keep the chance and retry next tick.
         guard showingAlerts.isEmpty, escalationTasks.isEmpty, !persisted.snoozedUntil.values.contains(where: { $0 > now }),

@@ -362,7 +362,7 @@ Free, open-source Mac menu-bar apps and terminal tools, all on one site: **[apps
 
 If MeetAlert saves you from walking into a meeting 10 minutes late, you can support its development — it's optional and always appreciated.
 
-Once in a while, MeetAlert asks too. A small receipt card shows up two minutes after a meeting ends. It only appears after the app has caught more than 32 meetings for you, and at most 3 times a year. "Ask me in 2 weeks" snoozes it, and "Nope, don't ask again" keeps it away until the next major version. It waits until you're settled: not typing, no menu open, not on a call, no alert or snooze still pending, and not right after the Mac wakes. Left unanswered for 5 minutes (2 if you walk away), or when a call or the next meeting alert starts, it closes and counts as a snooze. It never shows during a meeting and never takes keyboard focus.
+Once in a while, MeetAlert asks too. A small receipt card shows up two minutes after a meeting ends. It only appears after the app has caught more than 32 meetings for you, and at most 3 times a year. "Ask me in 2 weeks" snoozes it, and "Nope, don't ask again" keeps it away until the next major version. It waits until you're settled: not typing, no menu open, not on a call, no alert or snooze still pending, and not right after the Mac wakes; if that takes more than 30 minutes, it skips this meeting. Left unanswered for 5 minutes (2 if you walk away), or when a call, the next meeting alert or sleep comes first, it closes and counts as a snooze. It never shows during a meeting and never takes keyboard focus.
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/roypadina)
 

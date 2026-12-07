@@ -107,10 +107,10 @@ enum SupportPanel {
         }
     }
 
-    /// Someone is settled at the desk: not typing (no key in 2 s), no mouse button held, no menu open (ours or
-    /// another app's), not on a call. Store adds the rest (no alert up, not away, no recent wake).
+    /// Someone is settled at the desk: input in the last 10 s but not typing (no key in 2 s), no mouse button held,
+    /// no menu open (ours or another app's), not on a call. Store adds the rest (no alert up, no recent wake).
     static func settled() -> Bool {
-        idleSeconds(.keyDown) > 2 && NSEvent.pressedMouseButtons == 0 && RunLoop.main.currentMode != .eventTracking
+        idleSeconds() < 10 && idleSeconds(.keyDown) > 2 && NSEvent.pressedMouseButtons == 0 && RunLoop.main.currentMode != .eventTracking
             && !menuOpen() && !micInUse()
     }
 
