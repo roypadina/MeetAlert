@@ -2,6 +2,34 @@ import AppKit
 import EventKit
 import SwiftUI
 
+// MARK: - Menu Bar
+
+struct MenuBarTab: View {
+    @Bindable var store: Store
+
+    var body: some View {
+        Form {
+            Section {
+                modePicker("Built-in display only", $store.config.menuBarModeBuiltIn)
+                modePicker("With an external display", $store.config.menuBarModeExternal)
+            } footer: {
+                Text("macOS shows the same item on every display, so MeetAlert switches by what is connected. The external setting applies whenever an external display is connected, including on the built-in screen; Macs without a built-in display always use it. Minimal shows the icon and a countdown, such as 12m or 1h.").formFooter()
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: store.config.menuBarModeBuiltIn) { store.tick() }  // show the change now, not on the next 30 s tick
+        .onChange(of: store.config.menuBarModeExternal) { store.tick() }
+    }
+
+    private func modePicker(_ title: String, _ selection: Binding<Store.MenuBarMode>) -> some View {
+        Picker(title, selection: selection) {
+            Text("Time and title").tag(Store.MenuBarMode.full)
+            Text("Time only").tag(Store.MenuBarMode.timeOnly)
+            Text("Minimal").tag(Store.MenuBarMode.minimal)
+        }
+    }
+}
+
 // MARK: - Alerts
 
 struct AlertsTab: View {

@@ -38,6 +38,11 @@ final class Store {
         case meetingEnd, afterStart, never
     }
 
+    /// What the menu-bar label shows; one item is drawn on every display, so Config picks it by what's connected.
+    enum MenuBarMode: String, Codable, CaseIterable {
+        case full, timeOnly, minimal
+    }
+
     struct Config: Codable, Equatable {
         var alertMinutesBefore: [Int] = [3, 0]  // positive = before start, 0 = at start, negative = after start
         var lateAlertMinutes = 10  // fire a missed alert up to this long past its scheduled time (covers Google→macOS sync lag)
@@ -54,13 +59,16 @@ final class Store {
         var ntfyTopic = ""  // empty = phone notifications disabled; set your private topic
         var calendarIds: [String]? = nil  // nil = all calendars
         var calendarColors: [String: String] = [:]  // calendarIdentifier → "#RRGGBB"; missing = the calendar's own colour
+        var menuBarModeBuiltIn: MenuBarMode = .full  // only the built-in display active
+        var menuBarModeExternal: MenuBarMode = .full  // any external display connected (incl. clamshell)
         // Secrets: Keychain only, deliberately not in CodingKeys (never written to config.json).
         var ntfyToken = ""  // optional Bearer token for a protected server
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
 
         private enum CodingKeys: String, CodingKey {
             case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, travelLeadMinutes,
-                 agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors
+                 agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
+                 menuBarModeBuiltIn, menuBarModeExternal
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
         }
 
@@ -93,6 +101,8 @@ final class Store {
             ntfyTopic = try c.decodeIfPresent(String.self, forKey: .ntfyTopic) ?? ""
             calendarIds = try c.decodeIfPresent([String].self, forKey: .calendarIds)
             calendarColors = try c.decodeIfPresent([String: String].self, forKey: .calendarColors) ?? [:]
+            menuBarModeBuiltIn = (try c.decodeIfPresent(String.self, forKey: .menuBarModeBuiltIn)).flatMap(MenuBarMode.init(rawValue:)) ?? .full
+            menuBarModeExternal = (try c.decodeIfPresent(String.self, forKey: .menuBarModeExternal)).flatMap(MenuBarMode.init(rawValue:)) ?? .full
         }
 
         static func normalizedAutoDismissMinutes(_ minutes: Int) -> Int { min(1440, max(1, minutes)) }
@@ -135,6 +145,8 @@ final class Store {
             try c.encode(ntfyTopic, forKey: .ntfyTopic)
             try c.encode(calendarIds, forKey: .calendarIds)
             try c.encode(calendarColors, forKey: .calendarColors)
+            try c.encode(menuBarModeBuiltIn, forKey: .menuBarModeBuiltIn)
+            try c.encode(menuBarModeExternal, forKey: .menuBarModeExternal)
         }
     }
 
@@ -178,6 +190,7 @@ final class Store {
     static let stateURL = configDir.appendingPathComponent("state.json")
 
     var menuBarText = ""
+    var menuBarAccessibilityLabel = "MeetAlert"  // + the full state when the visible text is trimmed
     var menuBarSymbol = "calendar"  // state the label carries as a symbol; menu-bar text can't be coloured
     var upcomingList: [Meeting] = []
     var calendarAccessDenied = false
@@ -238,6 +251,9 @@ final class Store {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.tick() }  // display plugged/unplugged → maybe another menu-bar mode
+        }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -281,9 +297,15 @@ final class Store {
         upcomingList = Array(visible.prefix(4))
         let noCalendarsSelected = config.calendarIds?.isEmpty == true
         let warning = calendarAccessDenied || noCalendarsSelected || calendarSelectionBroken || lastPushFailed
+        let mode = Self.externalDisplayConnected() ? config.menuBarModeExternal : config.menuBarModeBuiltIn
+        let fullText = Self.menuBarText(visible, now: now, mode: .full)
+        // Warnings keep their text in every mode: the menu doesn't explain "no calendars selected".
         menuBarText = calendarAccessDenied ? "no calendar access"
             : noCalendarsSelected ? "no calendars selected"
-            : menuBarTextFor(visible, now: now)
+            : Self.menuBarText(visible, now: now, mode: mode)
+        // Full mode already shows the state as text; add it to the image label only when it's trimmed.
+        menuBarAccessibilityLabel = calendarAccessDenied || noCalendarsSelected || fullText.isEmpty || menuBarText == fullText
+            ? "MeetAlert" : "MeetAlert, \(fullText)"
         menuBarSymbol = warning ? "exclamationmark.triangle" : symbolFor(visible, now: now)
 
         dismissExpiredAlerts(meetings: list, now: now)
@@ -618,19 +640,40 @@ final class Store {
         title.count <= 16 ? title : String(title.prefix(15)) + "…"
     }
 
-    private func menuBarTextFor(_ list: [Meeting], now: Date) -> String {
+    /// Any non-built-in display online (external monitor, mirrored, Sidecar, clamshell, a Mac with no
+    /// built-in panel). Online list, not NSScreen.screens: a mirror set collapses to one NSScreen.
+    private static func externalDisplayConnected() -> Bool {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(16, &ids, &count) == .success else { return false }
+        return ids.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) == 0 }
+    }
+
+    /// Minimal countdown: under an hour → "55m", else whole hours, floored ("1h" for 60–119 min).
+    static func compact(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h"
+    }
+
+    /// `list` = meetings in progress or ahead, soonest first. Pure, so every mode is testable.
+    static func menuBarText(_ list: [Meeting], now: Date, mode: MenuBarMode) -> String {
         guard let current = list.first else { return "" }
         if current.start <= now, now < current.end {
             let minsLeft = Int(ceil(current.end.timeIntervalSince(now) / 60))
+            if mode == .minimal { return compact(minsLeft) }
             if let next = list.dropFirst().first, next.start.timeIntervalSince(now) <= 2 * 3600 {
                 return "\(minsLeft)m left → \(next.start.formatted(date: .omitted, time: .shortened))"
             }
-            return "\(minsLeft)m left · \(Self.short(current.title))"
+            return mode == .full ? "\(minsLeft)m left · \(short(current.title))" : "\(minsLeft)m left"
         }
         guard current.start.timeIntervalSince(now) <= 2 * 3600 else { return "" }
         let secondsLeft = Int(current.start.timeIntervalSince(now))
-        if secondsLeft <= 0 { return "now · \(Self.short(current.title))" }
-        return "in \(Int(ceil(Double(secondsLeft) / 60)))m · \(Self.short(current.title))"
+        if secondsLeft <= 0 { return mode == .full ? "now · \(short(current.title))" : "now" }
+        let mins = Int(ceil(Double(secondsLeft) / 60))
+        switch mode {
+        case .full: return "in \(mins)m · \(short(current.title))"
+        case .timeOnly: return "in \(mins)m"
+        case .minimal: return compact(mins)
+        }
     }
 
     /// Away from the Mac (idle past awayIdleSeconds, or screen locked) → nobody's at the desk to
