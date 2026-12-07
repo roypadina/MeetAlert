@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import SwiftUI
 
 /// Ko-fi ask bookkeeping (state.json → supportPrompt). The rules live here, pure, so tests can
@@ -93,8 +94,54 @@ enum SupportPanel {
         self.onAnswer = onAnswer
         self.onClosed = onClosed
         AccessibilityNotification.Announcement(
-            "MeetAlert: \(meetingsCaught) meetings caught, none snuck up on you. Tip a coffee on Ko-fi? Options are in the MeetAlert menu."
+            "MeetAlert: \(meetingsCaught.formatted()) meetings caught. Tip a coffee on Ko-fi? Options are in the MeetAlert menu."
         ).post()
+        Task {  // unanswered 5 min, 2 min without input (walked off) or a call started: fade away as "Ask me in 2 weeks"
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .seconds(15))
+                guard panel === p else { return }
+                if idleSeconds() > 120 || micInUse() { break }
+            }
+            respond(.snooze)
+            close()
+        }
+    }
+
+    /// Someone is settled at the desk: input in the last 10 s but not typing (no key in 2 s), no mouse button held,
+    /// no menu open (ours or another app's), not on a call. Store adds the rest (no alert up, no recent wake).
+    static func settled() -> Bool {
+        idleSeconds() < 10 && idleSeconds(.keyDown) > 2 && NSEvent.pressedMouseButtons == 0 && RunLoop.main.currentMode != .eventTracking
+            && !menuOpen() && !micInUse()
+    }
+
+    /// Seconds since the last input (or since the last key press), from the hardware's view.
+    static func idleSeconds(_ type: CGEventType = CGEventType(rawValue: ~0)!) -> TimeInterval {
+        CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: type)
+    }
+
+    /// Another app's menu is on screen (a pop-up-menu-level window). Reads only layer, owner pid and alpha, which
+    /// need no Screen Recording permission (window names would).
+    private static func menuOpen() -> Bool {
+        let me = Int(getpid()), level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        return (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
+            .contains {
+                $0[kCGWindowLayer as String] as? Int == level && $0[kCGWindowOwnerPID as String] as? Int != me
+                    && ($0[kCGWindowAlpha as String] as? Double ?? 0) > 0
+            }
+    }
+
+    /// The default input device is recording for some app (a call, dictation). Reading it needs no mic permission.
+    static func micInUse() -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+              device != kAudioObjectUnknown else { return false }
+        var running: UInt32 = 0
+        size = UInt32(MemoryLayout<UInt32>.size)
+        address.mSelector = kAudioDevicePropertyDeviceIsRunningSomewhere
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr && running != 0
     }
 
     /// One answer per card (button or menu). Records it; the caller animates and closes.
@@ -174,7 +221,7 @@ struct SupportPromptView: View {
 
     private static let width: CGFloat = 340
     private static let radius: CGFloat = 18
-    private var title: String { "\(meetingsCaught) meetings. None snuck up on you. 🎯" }
+    private var title: String { "\(meetingsCaught.formatted()) meetings caught. 🎯" }  // measured only
 
     var body: some View {
         card
@@ -237,8 +284,7 @@ struct SupportPromptView: View {
             Text(Date().formatted(date: .abbreviated, time: .omitted))
                 .font(.system(size: 10, design: .monospaced)).foregroundStyle(faded)
                 .padding(.bottom, 6)
-            row("Meetings caught", "\(meetingsCaught)")
-            row("“Sorry, joining now”", "0")
+            row("Meetings caught", meetingsCaught.formatted())
             row("Price paid", "$0.00")
             Divider().overlay(faded.opacity(0.5)).padding(.vertical, 3)
             HStack { Text("TIP?"); Spacer(); Text("☕ optional") }
