@@ -13,7 +13,7 @@ struct MenuBarTab: View {
                 modePicker("Built-in display only", $store.config.menuBarModeBuiltIn)
                 modePicker("With an external display", $store.config.menuBarModeExternal)
             } footer: {
-                Text("macOS shows the same item on every display, so MeetAlert switches by what is connected. The external setting applies whenever an external display is connected, including on the built-in screen. Minimal shows the icon and a countdown, such as 12m or 1h.").formFooter()
+                Text("macOS shows the same item on every display, so MeetAlert switches by what is connected. The external setting applies whenever an external display is connected, including on the built-in screen; Macs without a built-in display always use it. Minimal shows the icon and a countdown, such as 12m or 1h.").formFooter()
             }
         }
         .formStyle(.grouped)

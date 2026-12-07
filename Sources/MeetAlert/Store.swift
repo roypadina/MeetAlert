@@ -190,7 +190,7 @@ final class Store {
     static let stateURL = configDir.appendingPathComponent("state.json")
 
     var menuBarText = ""
-    var menuBarAccessibilityLabel = "MeetAlert"  // always the full state: minimal modes hide it from sight only
+    var menuBarAccessibilityLabel = "MeetAlert"  // + the full state when the visible text is trimmed
     var menuBarSymbol = "calendar"  // state the label carries as a symbol; menu-bar text can't be coloured
     var upcomingList: [Meeting] = []
     var calendarAccessDenied = false
@@ -303,7 +303,8 @@ final class Store {
         menuBarText = calendarAccessDenied ? "no calendar access"
             : noCalendarsSelected ? "no calendars selected"
             : Self.menuBarText(visible, now: now, mode: mode)
-        menuBarAccessibilityLabel = calendarAccessDenied || noCalendarsSelected || fullText.isEmpty
+        // Full mode already shows the state as text; add it to the image label only when it's trimmed.
+        menuBarAccessibilityLabel = calendarAccessDenied || noCalendarsSelected || fullText.isEmpty || menuBarText == fullText
             ? "MeetAlert" : "MeetAlert, \(fullText)"
         menuBarSymbol = warning ? "exclamationmark.triangle" : symbolFor(visible, now: now)
 
@@ -639,12 +640,13 @@ final class Store {
         title.count <= 16 ? title : String(title.prefix(15)) + "…"
     }
 
-    /// Any non-built-in screen (external monitor, Sidecar, clamshell, a Mac with no built-in panel).
+    /// Any non-built-in display online (external monitor, mirrored, Sidecar, clamshell, a Mac with no
+    /// built-in panel). Online list, not NSScreen.screens: a mirror set collapses to one NSScreen.
     private static func externalDisplayConnected() -> Bool {
-        NSScreen.screens.contains { screen in
-            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return false }
-            return CGDisplayIsBuiltin(id) == 0
-        }
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(16, &ids, &count) == .success else { return false }
+        return ids.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) == 0 }
     }
 
     /// Minimal countdown: under an hour → "55m", else whole hours, floored ("1h" for 60–119 min).

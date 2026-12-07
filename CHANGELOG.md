@@ -11,7 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Menu bar display setting (Settings → Menu Bar): Time and title, Time only, or Minimal (icon plus a short countdown such as 12m or 1h). Set it separately for the built-in display alone and for when an external display is connected — handy on a notched laptop where menu bar space is tight. macOS shows the same item on every display, so the external setting also applies to the built-in screen while a monitor is plugged in. The menu bar switches as soon as a display is connected or disconnected.
-- VoiceOver reads the full menu bar state (next meeting and title) whatever mode is shown.
 
 ## [1.11.0] - 2026-11-18
 

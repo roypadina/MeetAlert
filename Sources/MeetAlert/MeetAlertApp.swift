@@ -21,7 +21,7 @@ struct MeetAlertApp: App {
             MenuContent(store: store)
         } label: {
             Image(systemName: store.menuBarSymbol)
-                .accessibilityLabel(store.menuBarAccessibilityLabel)  // app name + full state, not the symbol's name
+                .accessibilityLabel(store.menuBarAccessibilityLabel)  // app name (+ full state when trimmed), not the symbol's name
             Text(store.menuBarText)
         }
         .commands {  // App menu while a window is open (policy .regular)

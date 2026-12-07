@@ -254,7 +254,7 @@ raw file editing.
 | `ntfyTopic` | `""` (empty) | Your private ntfy topic. **Empty means phone push is off** — desktop popups still work, nothing goes to your phone. See [ntfy setup](#ntfy-setup). |
 | `calendarColors` | `{}` | Per-calendar colour override for the popup's calendar dot, as `calendarIdentifier` → `"#RRGGBB"`. Anything missing (or an unparseable value) falls back to that calendar's own macOS colour. Set it from Settings → Calendars rather than by hand. |
 | `menuBarModeBuiltIn` | `"full"` | Menu bar text when only the built-in display is active: `"full"` = time and title (`in 12m · Standup`), `"timeOnly"` = `in 12m`, `"minimal"` = icon plus `12m` / `1h` (whole hours from 60 minutes). Warnings always show their text. |
-| `menuBarModeExternal` | `"full"` | Same choices, used whenever any external display is connected (including clamshell). macOS draws one item on every display, so it applies to the built-in screen too while a monitor is plugged in. |
+| `menuBarModeExternal` | `"full"` | Same choices, used whenever any external display is connected (including mirroring and clamshell; a Mac without a built-in display always uses this one). macOS draws one item on every display, so it applies to the built-in screen too while a monitor is plugged in. |
 | `calendarIds` | `null` | `null` = every calendar. `[]` (untick every calendar in Settings) = watch **nothing**, on purpose — menu bar shows "no calendars selected". A non-empty list that matches zero live calendars (e.g. an account was re-added and identifiers rotated) is treated as **stale**, not deliberate: MeetAlert falls back to every calendar and shows a ⚠︎ warning instead of going silently dead. |
 
 Declined invites are always skipped — there's no config knob for it.
