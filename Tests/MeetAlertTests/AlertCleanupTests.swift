@@ -34,6 +34,22 @@ final class AlertCleanupTests: XCTestCase {
         Task { try? await Task.sleep(for: .seconds(3600)) }
     }
 
+    func testTravelLeadAlertNeverRingsUntilNextOffset() throws {
+        let start = Date().addingTimeInterval(3600)
+        let m = Store.Meeting(key: "travel|\(Int(start.timeIntervalSince1970))", title: "Office visit",
+                              start: start, end: start.addingTimeInterval(1800), hasPhysicalLocation: true,
+                              joinURL: nil, seriesId: nil, calendarTitle: "Test", calendarColor: nil)
+        try withStore { store, _ in
+            store.config.alertMinutesBefore = [3, 0]
+            store.config.travelLeadMinutes = 30
+            XCTAssertEqual(store.quietUntil(m, alertKey: "\(m.key)@30"), start.addingTimeInterval(-180))
+            XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@3"))
+            XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@0"))
+            store.config.alertMinutesBefore = [30, 0]  // same minute is also a regular offset → may ring
+            XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@30"))
+        }
+    }
+
     func testDismissClearsAllOffsetsButPreservesOtherOccurrences() throws {
         let m = meeting("series", series: "series")
         let next = meeting("series", start: m.start.addingTimeInterval(3600), series: "series")

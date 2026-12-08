@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The travel-lead alert (the extra early one for meetings with an address) no longer rings the phone. It sends a normal push and never escalates. An ACK from it still counts. If you don't answer it, your regular alerts (3 minutes before by default) escalate as before.
+
 ## [1.13.0] - 2026-12-07
 
 ### Changed

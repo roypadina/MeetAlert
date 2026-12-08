@@ -732,10 +732,11 @@ final class Store {
         let maxUrgent = testMode ? 1 : max(1, cfg.escalationRepeats)  // repeating escalation, bounded
         let expiry = cfg.autoDismissDate(for: m) ?? .distantFuture
         let hardDeadline = min(m.start.addingTimeInterval(15 * 60), expiry)  // never escalate past auto-dismiss either
+        let quietUntil = self.quietUntil(m, alertKey: alertKey).map { min($0, hardDeadline) }
         escalationTasks[alertKey] = Task {
             defer { Task { @MainActor in self.escalationTasks.removeValue(forKey: alertKey) } }
             for attempt in 0..<maxUrgent {
-                let deadline = min(Date().addingTimeInterval(Double(testMode ? 20 : cfg.escalationSeconds)), hardDeadline)
+                let deadline = quietUntil ?? min(Date().addingTimeInterval(Double(testMode ? 20 : cfg.escalationSeconds)), hardDeadline)
                 guard deadline > Date() else { break }
                 let outcome = await Ntfy.waitForAck(tokens: tokens, since: since, deadline: deadline, cfg: cfg)
                 guard !Task.isCancelled else { return }
@@ -747,7 +748,7 @@ final class Store {
                     await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5) }
                     return
                 case .timedOut:
-                    guard Date() < expiry else { return }
+                    guard Date() < expiry, quietUntil == nil else { return }
                     let ok = await Ntfy.urgent(m, token: token, cfg: cfg, test: testMode,
                                                 attempt: attempt + 1, of: maxUrgent)
                     await MainActor.run {
@@ -760,9 +761,19 @@ final class Store {
         }
         // Away → skip the grace window nobody at the desk will use; go out urgent immediately (still with the ACK action).
         Task {
-            let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode, priority: away ? "urgent" : "high")
+            let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode,
+                                      priority: away && quietUntil == nil ? "urgent" : "high")
             await MainActor.run { self.lastPushFailed = !ok }
         }
+    }
+
+    /// The travel-lead heads-up never rings the phone: no urgent push, only an ACK listener until the
+    /// next alert of this occurrence takes over. nil = a configured offset, which may go urgent.
+    func quietUntil(_ m: Meeting, alertKey: String) -> Date? {
+        guard let offset = alertKey.split(separator: "@").last.flatMap({ Int($0) }),
+              !config.alertMinutesBefore.contains(offset) else { return nil }
+        let next = offsets(for: m).filter { $0 < offset }.max()
+        return next.map { m.start.addingTimeInterval(-Double($0 * 60)) } ?? .distantFuture
     }
 
     /// Every offset's ACK token of this occurrence. A newer alert retires the earlier ones and their
