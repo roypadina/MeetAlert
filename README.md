@@ -246,7 +246,7 @@ raw file editing.
 | `escalationSeconds` | `120` | Seconds between each escalation re-push (never past 15 minutes after the meeting's start). |
 | `escalationRepeats` | `3` | How many urgent re-pushes before MeetAlert gives up. Raise it (with a shorter `escalationSeconds`) to replace ntfy's insistent ring with repetition MeetAlert controls — an ACK stops these, insistent can't be stopped. |
 | `awayIdleSeconds` | `120` | Idle time (or an immediate screen lock) before MeetAlert treats you as away and sends the first push at urgent priority instead of high. |
-| `travelLeadMinutes` | `30` | Extra early alert for meetings with a physical (non-video-call) location. |
+| `travelLeadMinutes` | `30` | Extra early alert for meetings with a physical (non-video-call) location. Sends a normal phone push only; it never goes urgent or escalates. |
 | `agendaTime` | `null` | Minutes since midnight (local time) to push today's agenda — e.g. `619` = 10:19; use the Settings time picker instead of computing this by hand. `null` = off. A legacy `agendaHour` value migrates automatically. |
 | `ignoreAllDay` | `true` | Skip all-day events entirely. |
 | `ignoreKeywords` | `[]` | Case-insensitive substrings — any event title containing one is skipped. |
