@@ -47,6 +47,8 @@ final class AlertCleanupTests: XCTestCase {
             XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@0"))
             store.config.alertMinutesBefore = [30, 0]  // same minute is also a regular offset → may ring
             XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@30"))
+            store.config.alertMinutesBefore = [60]  // travel lead is the last alert → nothing takes over, may ring
+            XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@30"))
         }
     }
 

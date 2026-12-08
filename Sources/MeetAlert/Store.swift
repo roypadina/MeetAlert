@@ -771,12 +771,12 @@ final class Store {
     }
 
     /// The travel-lead heads-up never rings the phone: no urgent push, only an ACK listener until the
-    /// next alert of this occurrence takes over. nil = a configured offset, which may go urgent.
+    /// next alert of this occurrence takes over. nil = a configured offset, or a travel lead with no
+    /// later alert to take over — both may go urgent.
     func quietUntil(_ m: Meeting, alertKey: String) -> Date? {
         guard let offset = alertKey.split(separator: "@").last.flatMap({ Int($0) }),
               !config.alertMinutesBefore.contains(offset) else { return nil }
-        let next = offsets(for: m).filter { $0 < offset }.max()
-        return next.map { m.start.addingTimeInterval(-Double($0 * 60)) } ?? .distantFuture
+        return offsets(for: m).filter { $0 < offset }.max().map { m.start.addingTimeInterval(-Double($0 * 60)) }
     }
 
     /// Every offset's ACK token of this occurrence. A newer alert retires the earlier ones and their
