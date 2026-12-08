@@ -51,6 +51,7 @@ final class Store {
         var escalationSeconds = 120
         var escalationRepeats = 3  // urgent re-pushes before giving up; raise it if the phone's insistent ring is off
         var awayIdleSeconds = 120  // idle (or screen-locked) this long → treat as away from the Mac
+        var urgentAtDesk = false  // true = every regular alert's first push is urgent, as if away
         var travelLeadMinutes = 30  // extra alert offset for meetings with a physical location
         var agendaTime: Int? = nil  // minutes since midnight to push today's agenda; nil = off
         var ignoreAllDay = true
@@ -66,7 +67,7 @@ final class Store {
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
 
         private enum CodingKeys: String, CodingKey {
-            case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, travelLeadMinutes,
+            case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, travelLeadMinutes,
                  agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
                  menuBarModeBuiltIn, menuBarModeExternal
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
@@ -92,6 +93,7 @@ final class Store {
             escalationSeconds = try c.decodeIfPresent(Int.self, forKey: .escalationSeconds) ?? 120
             escalationRepeats = max(1, try c.decodeIfPresent(Int.self, forKey: .escalationRepeats) ?? 3)
             awayIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .awayIdleSeconds) ?? 120
+            urgentAtDesk = try c.decodeIfPresent(Bool.self, forKey: .urgentAtDesk) ?? false
             travelLeadMinutes = try c.decodeIfPresent(Int.self, forKey: .travelLeadMinutes) ?? 30
             agendaTime = try c.decodeIfPresent(Int.self, forKey: .agendaTime)
                 ?? (try c.decodeIfPresent(Int.self, forKey: .agendaHour)).map { $0 * 60 }  // legacy hour-only field
@@ -137,6 +139,7 @@ final class Store {
             try c.encode(escalationSeconds, forKey: .escalationSeconds)
             try c.encode(escalationRepeats, forKey: .escalationRepeats)
             try c.encode(awayIdleSeconds, forKey: .awayIdleSeconds)
+            try c.encode(urgentAtDesk, forKey: .urgentAtDesk)
             try c.encode(travelLeadMinutes, forKey: .travelLeadMinutes)
             try c.encode(agendaTime, forKey: .agendaTime)
             try c.encode(ignoreAllDay, forKey: .ignoreAllDay)
@@ -732,10 +735,11 @@ final class Store {
         let maxUrgent = testMode ? 1 : max(1, cfg.escalationRepeats)  // repeating escalation, bounded
         let expiry = cfg.autoDismissDate(for: m) ?? .distantFuture
         let hardDeadline = min(m.start.addingTimeInterval(15 * 60), expiry)  // never escalate past auto-dismiss either
+        let quietUntil = self.quietUntil(m, alertKey: alertKey).map { min($0, hardDeadline) }
         escalationTasks[alertKey] = Task {
             defer { Task { @MainActor in self.escalationTasks.removeValue(forKey: alertKey) } }
             for attempt in 0..<maxUrgent {
-                let deadline = min(Date().addingTimeInterval(Double(testMode ? 20 : cfg.escalationSeconds)), hardDeadline)
+                let deadline = quietUntil ?? min(Date().addingTimeInterval(Double(testMode ? 20 : cfg.escalationSeconds)), hardDeadline)
                 guard deadline > Date() else { break }
                 let outcome = await Ntfy.waitForAck(tokens: tokens, since: since, deadline: deadline, cfg: cfg)
                 guard !Task.isCancelled else { return }
@@ -747,7 +751,7 @@ final class Store {
                     await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5) }
                     return
                 case .timedOut:
-                    guard Date() < expiry else { return }
+                    guard Date() < expiry, quietUntil == nil else { return }
                     let ok = await Ntfy.urgent(m, token: token, cfg: cfg, test: testMode,
                                                 attempt: attempt + 1, of: maxUrgent)
                     await MainActor.run {
@@ -760,9 +764,19 @@ final class Store {
         }
         // Away → skip the grace window nobody at the desk will use; go out urgent immediately (still with the ACK action).
         Task {
-            let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode, priority: away ? "urgent" : "high")
+            let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode,
+                                      priority: (away || cfg.urgentAtDesk) && quietUntil == nil ? "urgent" : "high")
             await MainActor.run { self.lastPushFailed = !ok }
         }
+    }
+
+    /// The travel-lead heads-up never rings the phone: no urgent push, only an ACK listener until the
+    /// next alert of this occurrence takes over. nil = a configured offset, or a travel lead with no
+    /// later alert to take over — both may go urgent.
+    func quietUntil(_ m: Meeting, alertKey: String) -> Date? {
+        guard let offset = alertKey.split(separator: "@").last.flatMap({ Int($0) }),
+              !config.alertMinutesBefore.contains(offset) else { return nil }
+        return offsets(for: m).filter { $0 < offset }.max().map { m.start.addingTimeInterval(-Double($0 * 60)) }
     }
 
     /// Every offset's ACK token of this occurrence. A newer alert retires the earlier ones and their
