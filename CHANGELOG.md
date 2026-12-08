@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-08
+
 ### Added
 - Settings → Alerts → Timing: "Urgent even at the Mac". When on, each alert you haven't answered (on the Mac or the phone) goes out urgent right away, not only when you're away. Off by default.
 
