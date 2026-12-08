@@ -45,6 +45,13 @@ final class ConfigLoadingTests: XCTestCase {
         }
     }
 
+    func testUrgentAtDeskDefaultsOffAndRoundTrips() throws {
+        var config = try JSONDecoder().decode(Store.Config.self, from: Data("{}".utf8))
+        XCTAssertFalse(config.urgentAtDesk)
+        config.urgentAtDesk = true
+        XCTAssertTrue(try JSONDecoder().decode(Store.Config.self, from: JSONEncoder().encode(config)).urgentAtDesk)
+    }
+
     func testAutoDismissNormalizesOutOfRangeAndUnknownConfigValues() throws {
         for (minutes, expected) in [(-10, 1), (0, 1), (5000, 1440)] {
             let data = Data("{\"autoDismiss\":\"unknown\",\"autoDismissMinutes\":\(minutes),\"lateAlertMinutes\":12}".utf8)

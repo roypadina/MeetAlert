@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Settings → Alerts → Timing: "Urgent even at the Mac". When on, each alert you haven't answered (on the Mac or the phone) goes out urgent right away, not only when you're away. Off by default.
+
 ### Changed
 - The travel-lead alert (the extra early one for meetings with an address) no longer rings the phone. It sends a normal push and never escalates. An ACK from it still counts. If you don't answer it, your regular alerts (3 minutes before by default) escalate as before.
 

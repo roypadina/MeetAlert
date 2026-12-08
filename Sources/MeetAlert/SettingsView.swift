@@ -83,6 +83,10 @@ struct AlertsTab: View {
                            value: $store.config.escalationRepeats, in: 1...20, unit: "×")
                 stepperRow("Away after idle", "Idle or locked this long → the first push already goes out urgent.",
                            value: $store.config.awayIdleSeconds, in: 60...600, step: 30, unit: " s")
+                Toggle(isOn: $store.config.urgentAtDesk) {
+                    Text("Urgent even at the Mac")
+                    Text("Every alert you haven't answered goes out urgent right away, not only when you're away.")
+                }
                 stepperRow("Travel lead", "Extra early alert for meetings with a physical address. It never rings the phone.",
                            value: $store.config.travelLeadMinutes, in: 10...120, step: 5, unit: " min")
             } header: {

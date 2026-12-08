@@ -51,6 +51,7 @@ final class Store {
         var escalationSeconds = 120
         var escalationRepeats = 3  // urgent re-pushes before giving up; raise it if the phone's insistent ring is off
         var awayIdleSeconds = 120  // idle (or screen-locked) this long → treat as away from the Mac
+        var urgentAtDesk = false  // true = every regular alert's first push is urgent, as if away
         var travelLeadMinutes = 30  // extra alert offset for meetings with a physical location
         var agendaTime: Int? = nil  // minutes since midnight to push today's agenda; nil = off
         var ignoreAllDay = true
@@ -66,7 +67,7 @@ final class Store {
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
 
         private enum CodingKeys: String, CodingKey {
-            case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, travelLeadMinutes,
+            case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, travelLeadMinutes,
                  agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
                  menuBarModeBuiltIn, menuBarModeExternal
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
@@ -92,6 +93,7 @@ final class Store {
             escalationSeconds = try c.decodeIfPresent(Int.self, forKey: .escalationSeconds) ?? 120
             escalationRepeats = max(1, try c.decodeIfPresent(Int.self, forKey: .escalationRepeats) ?? 3)
             awayIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .awayIdleSeconds) ?? 120
+            urgentAtDesk = try c.decodeIfPresent(Bool.self, forKey: .urgentAtDesk) ?? false
             travelLeadMinutes = try c.decodeIfPresent(Int.self, forKey: .travelLeadMinutes) ?? 30
             agendaTime = try c.decodeIfPresent(Int.self, forKey: .agendaTime)
                 ?? (try c.decodeIfPresent(Int.self, forKey: .agendaHour)).map { $0 * 60 }  // legacy hour-only field
@@ -137,6 +139,7 @@ final class Store {
             try c.encode(escalationSeconds, forKey: .escalationSeconds)
             try c.encode(escalationRepeats, forKey: .escalationRepeats)
             try c.encode(awayIdleSeconds, forKey: .awayIdleSeconds)
+            try c.encode(urgentAtDesk, forKey: .urgentAtDesk)
             try c.encode(travelLeadMinutes, forKey: .travelLeadMinutes)
             try c.encode(agendaTime, forKey: .agendaTime)
             try c.encode(ignoreAllDay, forKey: .ignoreAllDay)
@@ -762,7 +765,7 @@ final class Store {
         // Away → skip the grace window nobody at the desk will use; go out urgent immediately (still with the ACK action).
         Task {
             let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode,
-                                      priority: away && quietUntil == nil ? "urgent" : "high")
+                                      priority: (away || cfg.urgentAtDesk) && quietUntil == nil ? "urgent" : "high")
             await MainActor.run { self.lastPushFailed = !ok }
         }
     }
