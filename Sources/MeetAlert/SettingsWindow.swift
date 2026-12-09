@@ -63,10 +63,11 @@ final class SettingsWindow {
             tabs.tabStyle = .toolbar
             // Each pane gets its own height (SET-8): grouped forms have no intrinsic height.
             add(tabs, "Alerts", "bell.badge", AlertsTab(store: store), height: 660)
+            add(tabs, "Alert Style", "rectangle.topthird.inset.filled", AlertStyleTab(store: store), height: 300)
             add(tabs, "Ignore", "bell.slash", IgnoreTab(store: store), height: 600)
             add(tabs, "Calendars", "calendar", CalendarsTab(store: store), height: 420)
             add(tabs, "Phone", "bell.and.waves.left.and.right", PhoneTab(store: store), height: 600)
-            add(tabs, "Menu Bar", "menubar.rectangle", MenuBarTab(store: store), height: 240)
+            add(tabs, "Menu Bar", "menubar.rectangle", MenuBarTab(store: store), height: 340)
             if let last = UserDefaults.standard.string(forKey: SettingsTabs.lastTabKey),  // reopen on the last pane (SET-3)
                let index = tabs.tabViewItems.firstIndex(where: { $0.label == last }) {
                 tabs.selectedTabViewItemIndex = index

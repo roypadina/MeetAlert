@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-09
+
+### Added
+- Settings → Alert Style: choose how alerts look before the meeting, after it starts and when unanswered (Island, Capsule or Hairline), with Preview and Restore Defaults.
+- The MeetAlert Guide, a short illustrated tour, and What's New after updates: in the menu bar menu and in Settings → Menu Bar.
+
+### Changed
+- Alerts use the new styles. By default an alert starts as a small Island at the top of the screen that shows the meeting and opens when you point at it, opens as a Capsule when the meeting starts and becomes a Hairline if it goes unanswered. The old card is gone.
+- An alert never changes style while your pointer is on it or you have clicked it, so a button can't move under a click.
+- Alerts have no keyboard shortcuts any more, so typing can never act on one. Join, Snooze 5 Minutes and Dismiss are in the menu bar menu.
+
+### Fixed
+- Test runs (`MEETALERT_TEST=1`) never post to a real ntfy server.
 ## [1.14.1] - 2026-12-09
 
 ### Added

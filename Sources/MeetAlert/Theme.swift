@@ -46,15 +46,10 @@ enum Theme {
     /// Ink text on the bright dark-mode fills (≥6.5:1), white on the deep light-mode fills (≥4.9:1).
     static let onSignal = dyn(light: .white, dark: NSColor(red: 0.05, green: 0.07, blue: 0.13, alpha: 1))
 
-    static let panelRadius: CGFloat = 20  // continuous
-    static let rimWidth: CGFloat = 4      // left signal bar
     static let strokeWidth: CGFloat = 1   // hairline edge (2 under Increase Contrast)
 
-    static let title = Font.system(size: 17, weight: .semibold)                    // meeting title, 2 lines max
     static let meta = Font.system(size: 13, weight: .regular)                      // time range, provider
     static let state = Font.system(size: 12, weight: .semibold, design: .rounded)  // "Starting in", "Started"
-    static let countdown = Font.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit()
-    static let unit = Font.system(size: 12, weight: .medium, design: .rounded)     // "min" / "sec" / "min late"
     static let button = Font.system(size: 13, weight: .semibold)
     static let calendarTag = Font.system(size: 12, weight: .medium)  // calendar name next to its colour dot
 }

@@ -70,7 +70,8 @@ enum Ntfy {
     /// earlier offset, so only snoozes at or after `since` count.
     static func waitForAck(tokens: Set<String>, since: Int, deadline: Date, cfg: Store.Config) async -> AckOutcome {
         guard !cfg.ntfyTopic.isEmpty,
-              let url = URL(string: "\(cfg.ntfyServer)/\(cfg.ntfyTopic)/json?poll=1&since=\(since - 30)") else { return .timedOut }
+              let url = URL(string: "\(cfg.ntfyServer)/\(cfg.ntfyTopic)/json?poll=1&since=\(since - 30)"),
+              allowed(url) else { return .timedOut }
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         for (k, v) in authHeaders(for: url, cfg: cfg) { request.setValue(v, forHTTPHeaderField: k) }
@@ -234,7 +235,19 @@ enum Ntfy {
         return fr.status.map { (200...299).contains($0) } ?? false
     }
 
+    static let isTestRun = ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1"
+
+    /// A MEETALERT_TEST run never reaches a real ntfy server: only localhost passes. A test config once
+    /// pointed at ntfy.sh and a test run pushed "[TEST] MeetAlert pipeline" to a public topic.
+    static func allowed(_ url: URL, test: Bool = isTestRun) -> Bool {
+        !test || ["localhost", "127.0.0.1", "::1"].contains(url.host() ?? "")
+    }
+
     private static func post(_ payload: Publish, to url: URL, headers: [String: String]) async -> (status: Int?, id: String) {
+        guard allowed(url) else {
+            print("test: ntfy skipped (\(url.host() ?? "?"))")
+            return (nil, "test-skipped")
+        }
         guard let body = try? JSONEncoder().encode(payload) else { return (nil, "-") }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

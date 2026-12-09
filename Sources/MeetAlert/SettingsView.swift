@@ -15,6 +15,10 @@ struct MenuBarTab: View {
             } footer: {
                 Text("macOS shows the same item on every display, so MeetAlert switches by what is connected. The external setting applies whenever an external display is connected, including on the built-in screen; Macs without a built-in display always use it. Minimal shows the icon and a countdown, such as 12m or 1h.").formFooter()
             }
+            Section("Guide") {
+                GuideSettingsToggle()
+                Button("MeetAlert Guide") { GuideWindow.showTour() }
+            }
         }
         .formStyle(.grouped)
         .onChange(of: store.config.menuBarModeBuiltIn) { store.tick() }  // show the change now, not on the next 30 s tick
@@ -26,6 +30,65 @@ struct MenuBarTab: View {
             Text("Time and title").tag(Store.MenuBarMode.full)
             Text("Time only").tag(Store.MenuBarMode.timeOnly)
             Text("Minimal").tag(Store.MenuBarMode.minimal)
+        }
+    }
+}
+
+// MARK: - Alert Style
+
+struct AlertStyleTab: View {
+    @Bindable var store: Store
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(Store.AlertState.allCases, id: \.self) { state in
+                    LabeledContent(Self.label(state)) {
+                        HStack(spacing: 8) {
+                            Picker(Self.label(state), selection: binding(state)) {
+                                ForEach(Store.AlertStyle.allCases, id: \.self) { Text(Self.name($0)).tag($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                            Button("Preview") { AlertPanel.showPreview(state: state, styles: store.config.alertStyles) }
+                        }
+                    }
+                }
+            } footer: {
+                Text("Hairline is a flat card. Capsule is a one-line pill and Island is a dark tab under the menu bar. Before the meeting Capsule and Island stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
+            }
+            Section {
+                HStack {
+                    Spacer()
+                    Button("Restore Defaults") { store.config.alertStyles = [:] }
+                        .disabled(Store.AlertState.allCases.allSatisfy { store.config.alertStyle(for: $0) == $0.defaultStyle })
+                }
+            }
+        }
+        .formStyle(.grouped)
+        // Re-show an open preview with the new choice, silently, in the state it was showing.
+        .onChange(of: store.config.alertStyles) { _, styles in
+            if AlertPanel.isPreviewShowing { AlertPanel.showPreview(state: AlertPanel.lastPreviewState, styles: styles, sound: false) }
+        }
+    }
+
+    private func binding(_ state: Store.AlertState) -> Binding<Store.AlertStyle> {
+        Binding(get: { store.config.alertStyle(for: state) }, set: { store.config.alertStyles[state] = $0 })
+    }
+
+    static func label(_ state: Store.AlertState) -> String {
+        switch state {
+        case .upcoming: "Before the meeting"
+        case .started: "After it starts"
+        case .unanswered: "When unanswered"
+        }
+    }
+
+    static func name(_ style: Store.AlertStyle) -> String {
+        switch style {
+        case .hairline: "Hairline"
+        case .capsule: "Capsule"
+        case .island: "Island"
         }
     }
 }
@@ -91,9 +154,6 @@ struct AlertsTab: View {
                            value: $store.config.travelLeadMinutes, in: 10...120, step: 5, unit: " min")
             } header: {
                 Text("Timing")
-            } footer: {
-                // The panel's shortcuts, listed once (KBD-1); each button's tooltip repeats its own.
-                Text("In an alert: Return joins, 5 or Esc snoozes 5 minutes, ⌘D dismisses, ⌘⇧I ignores. More holds J (join), 1 (snooze 1 minute) and T (until start).").formFooter()
             }
         }
         .formStyle(.grouped)
