@@ -57,15 +57,20 @@ enum GuideApp {
                   text: "A short guide walks through what MeetAlert does. Open it any time from MeetAlert Guide in the menu bar menu.",
                   picture: "The first page of the MeetAlert Guide.", art: .alert, guide: "alerts"),
         GuidePage(news: "alert-styles", introduced: "1.15.0",
-                  title: "Alert styles",
-                  text: "Alerts come in three styles: Island, Capsule and Hairline. Each alert starts as an Island, becomes a Capsule when the meeting starts and a Hairline if it goes unanswered. Change any of them in Settings › Alert Style.",
-                  picture: "Settings › Alert Style: a style and a Preview button for each state, and Restore Defaults.", art: .styleSettings,
+                  title: "Three new alert styles",
+                  text: "Alerts now come in three styles. Island is a small dark tab under the menu bar, Capsule a one-line pill and Hairline a flat card. Island and Capsule open when you point at them.",
+                  picture: "The same alert as an Island, a Capsule and a Hairline, side by side.", art: .styles,
                   guide: "alert-style"),
+        GuidePage(news: "alert-style-per-case", introduced: "1.15.0",
+                  title: "A style for each case",
+                  text: "By default an alert is an Island before the meeting, a Capsule once it starts and a Hairline if unanswered. Settings › Alert Style changes each one, Preview shows it, and Restore Defaults brings these back.",
+                  picture: "The default ladder of three alerts next to Settings › Alert Style, with a style and a Preview button for each case.",
+                  art: .ladderSettings, guide: "alert-style"),
     ]
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case alert, ladder, phone, menuBar, calendars, styleSettings }
+enum GuideArt: CaseIterable { case alert, ladder, phone, menuBar, calendars, styles, ladderSettings }
 
 /// One page's picture: the app's own views with made-up, fixed data (stable renders), inert, fits 512 × 250.
 struct GuidePicture: View {
@@ -80,7 +85,8 @@ struct GuidePicture: View {
             case .phone: phone
             case .menuBar: menuBar
             case .calendars: calendars
-            case .styleSettings: styleSettings
+            case .styles: styles
+            case .ladderSettings: ladderSettings
             }
         }
         .allowsHitTesting(false)
@@ -88,8 +94,9 @@ struct GuidePicture: View {
 
     /// A real alert panel in `alertState` with the default ladder, drawn open, transparent inset cropped, scaled down.
     /// Stopped clock (fixed times) and disabled: no countdown, no style change, no clicks.
-    static func alert(_ alertState: Store.AlertState, scale: CGFloat, open: Bool = true) -> some View {
+    static func alert(_ alertState: Store.AlertState, scale: CGFloat, open: Bool = true, style: Store.AlertStyle? = nil) -> some View {
         let state = PanelState()
+        if let style { state.styles = [alertState: style] }  // a style other than the ladder's
         state.started = alertState == .started
         state.escalated = alertState == .unanswered
         let start = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 13, hour: 10))!
@@ -118,6 +125,42 @@ struct GuidePicture: View {
                 }
             }
         }
+    }
+
+    /// What's New hero: one alert in each style, open, with its name and one short line.
+    private var styles: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach([(Store.AlertStyle.island, "A dark tab under the menu bar"),
+                     (.capsule, "A one-line pill that opens up"),
+                     (.hairline, "A flat card, always open")], id: \.0) { style, line in
+                VStack(spacing: 6) {
+                    Self.alert(.upcoming, scale: 0.28, style: style)
+                        .frame(height: 46)  // same row height for every style, so the names line up
+                    Text(AlertStyleTab.name(style)).font(.callout.weight(.semibold))
+                    Text(line).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .frame(width: 162)
+            }
+        }
+    }
+
+    /// The default ladder (small, labelled) beside the Alert Style tab's rows.
+    private var ladderSettings: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Store.AlertState.allCases, id: \.self) { alertState in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(AlertStyleTab.label(alertState)) · \(AlertStyleTab.name(alertState.defaultStyle))")
+                            .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Self.alert(alertState, scale: 0.3)
+                    }
+                }
+            }
+            styleSettings
+                .scaleEffect(0.62, anchor: .topLeading)
+                .frame(width: 440 * 0.62, height: 250 * 0.62, alignment: .topLeading)
+        }
+        .frame(maxWidth: 512)
     }
 
     private var phone: some View {
