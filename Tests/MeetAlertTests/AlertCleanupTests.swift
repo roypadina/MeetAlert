@@ -437,11 +437,46 @@ final class AlertCleanupTests: XCTestCase {
     }
 
     func testStackOffsetsUseEachPanelsHeightAndClampToTheLastSlot() {
-        // Classic: same slots as the old fixed-height formula (168 + 10 gap), clamped once full.
-        XCTAssertEqual(AlertPanel.stackOffsets([168, 168, 168, 168], gap: 10, room: 560), [0, 178, 356, 356])
+        // Same-height panels (Hairline, 152 + 10 gap): one slot each, clamped once full.
+        XCTAssertEqual(AlertPanel.stackOffsets([152, 152, 152, 152], gap: 10, room: 520), [0, 162, 324, 324])
         // Mixed heights: a collapsed Capsule (56) reserves only its visible height.
         XCTAssertEqual(AlertPanel.stackOffsets([56, 140, 40], gap: 10, room: 1000), [0, 66, 216])
         // Not even the first fits: it still sits at the top.
-        XCTAssertEqual(AlertPanel.stackOffsets([168, 168], gap: 10, room: 100), [0, 0])
+        XCTAssertEqual(AlertPanel.stackOffsets([152, 152], gap: 10, room: 100), [0, 0])
+    }
+
+    func testAlertStateFollowsStartAndEscalation() {
+        XCTAssertEqual(Store.AlertState.of(remaining: 61, escalated: false), .upcoming)
+        XCTAssertEqual(Store.AlertState.of(remaining: 0.5, escalated: false), .upcoming)
+        XCTAssertEqual(Store.AlertState.of(remaining: 0, escalated: false), .started)
+        XCTAssertEqual(Store.AlertState.of(remaining: -5, escalated: false), .started)
+        XCTAssertEqual(Store.AlertState.of(remaining: 61, escalated: true), .unanswered)
+        XCTAssertEqual(Store.AlertState.of(remaining: -5, escalated: true), .unanswered)
+    }
+
+    func testPanelStyleFollowsTheLadderAndReportsOnlyRealChanges() {
+        let state = PanelState()
+        var styleChanges = 0
+        state.onStyleChange = { styleChanges += 1 }
+        XCTAssertEqual(state.style, .island)
+        XCTAssertEqual(state.visualHeight, 40)  // collapsed Island
+        state.started = true
+        XCTAssertEqual(state.style, .capsule)
+        XCTAssertEqual(state.visualHeight, 140)  // started pins it open
+        state.escalated = true
+        XCTAssertEqual(state.style, .hairline)
+        XCTAssertEqual(state.visualHeight, 152)
+        XCTAssertEqual(styleChanges, 2)
+
+        // Both states on the same style: no restyle, only a stack-height update.
+        let same = PanelState()
+        same.styles = [.upcoming: .capsule, .started: .capsule]
+        var pinned = 0
+        same.onStyleChange = { styleChanges += 1 }
+        same.onPinnedChange = { pinned += 1 }
+        same.started = true
+        XCTAssertEqual(same.style, .capsule)
+        XCTAssertEqual(styleChanges, 2)
+        XCTAssertEqual(pinned, 1)
     }
 }

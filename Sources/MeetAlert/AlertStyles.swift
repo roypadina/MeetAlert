@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The three opt-in alert looks (Settings → Alert Style). Same Theme colours, actions and shortcuts as
-/// Classic; only the shape and type change. Capsule and Island collapse to a compact form and open on
-/// hover, on click (key), in the last minute, and when escalated, so hover is never the only way in.
+/// The three alert looks (Settings › Alert Style, one per AlertState). Same Theme colours, actions and
+/// shortcuts in each; only the shape and type change. Capsule and Island collapse to a compact form and open
+/// on hover, on click (key), in the last minute, after the start and when escalated, so hover is never the only way in.
 extension AlertContent {
     /// Pinned-open rule for the compact styles. Shortcuts only fire while key, and key always expands,
     /// so every `.keyboardShortcut` button is mounted whenever it can fire.
@@ -51,7 +51,7 @@ extension AlertContent {
             actions(urgency, plain: true).padding(.leading, -8)
         }
         .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
-        .frame(width: style.expanded.width, height: style.expanded.height, alignment: .topLeading)
+        .frame(width: state.style.expanded.width, height: state.style.expanded.height, alignment: .topLeading)
         .background(surface(shape, edge: Color.secondary.opacity(0.35)))
         .overlay(alignment: .top) { if state.escalated { sweepLine(urgency.signal) } }
         .clipShape(shape)
@@ -70,7 +70,7 @@ extension AlertContent {
 
     func capsuleCard(_ urgency: Urgency, _ remaining: TimeInterval) -> some View {
         let expanded = isExpanded(remaining)
-        let size = expanded ? style.expanded : style.collapsed!
+        let size = expanded ? state.style.expanded : state.style.collapsed!
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         let numbers = countdown(remaining)
         return VStack(alignment: .leading, spacing: 0) {
@@ -117,7 +117,6 @@ extension AlertContent {
         .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
         .modifier(HoverOpen(state: state, hovering: $hovering, generation: $hoverGeneration, shape: shape))
         .animation(openAnimation, value: expanded)
-        .onChange(of: remaining <= 60, initial: true) { _, last in state.lastMinute = last }
         .onChange(of: state.escalated, initial: true) { _, escalated in pulsing = escalated && !reduceMotion }
     }
 
@@ -166,7 +165,7 @@ extension AlertContent {
 
     func islandCard(_ urgency: Urgency, _ remaining: TimeInterval) -> some View {
         let expanded = isExpanded(remaining)
-        let size = expanded ? style.expanded : style.collapsed!
+        let size = expanded ? state.style.expanded : state.style.collapsed!
         let radius: CGFloat = expanded ? 22 : 20
         let shape = UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: radius,
                                            bottomTrailingRadius: radius, topTrailingRadius: 0, style: .continuous)
@@ -177,7 +176,8 @@ extension AlertContent {
         let signal = Color(urgency.signal.resolve(in: dark))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: state.escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol)
+                // Inside Text: a bare Image tints with the window's appearance, not the dark override (white in light mode).
+                Text(Image(systemName: state.escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol))
                     .font(.system(size: 14, weight: .semibold))
                 Text(state.escalated ? "Not acknowledged — phone alerted" : urgency.word)
                     .font(.system(size: 13, weight: .semibold))
@@ -219,13 +219,12 @@ extension AlertContent {
         .environment(\.colorScheme, .dark)
         .modifier(HoverOpen(state: state, hovering: $hovering, generation: $hoverGeneration, shape: shape))
         .animation(openAnimation, value: expanded)
-        .onChange(of: remaining <= 60, initial: true) { _, last in state.lastMinute = last }
         .onChange(of: state.escalated, initial: true) { _, escalated in pulsing = escalated && !reduceMotion }
     }
 
     // MARK: Shared
 
-    /// Same glass as Classic (Theme.ink over material); opaque with a 2 pt edge under Increase Contrast
+    /// Glass surface (Theme.ink over material); opaque with a 2 pt edge under Increase Contrast
     /// or Reduce Transparency.
     private func surface<S: InsettableShape>(_ shape: S, edge: Color) -> some View {
         ZStack {

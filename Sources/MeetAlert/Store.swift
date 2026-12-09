@@ -43,9 +43,32 @@ final class Store {
         case full, timeOnly, minimal
     }
 
-    /// How the desktop alert panel looks. Classic is the original card and the default.
+    /// How the desktop alert panel looks. Chosen per AlertState in Settings › Alert Style.
     enum AlertStyle: String, Codable, CaseIterable {
-        case classic, hairline, capsule, island
+        case hairline, capsule, island
+    }
+
+    /// Which part of an alert's life a panel is in; each can have its own style.
+    /// Precedence unanswered > started > upcoming (the last minute counts as upcoming).
+    enum AlertState: String, CaseIterable {
+        case upcoming, started, unanswered
+
+        static func of(remaining: TimeInterval, escalated: Bool) -> AlertState {
+            of(started: remaining <= 0, escalated: escalated)
+        }
+
+        static func of(started: Bool, escalated: Bool) -> AlertState {
+            escalated ? .unanswered : started ? .started : .upcoming
+        }
+
+        /// The default ladder: quieter while there is time, a fuller card as the alert gets more urgent.
+        var defaultStyle: AlertStyle {
+            switch self {
+            case .upcoming: .island
+            case .started: .capsule
+            case .unanswered: .hairline
+            }
+        }
     }
 
     struct Config: Codable, Equatable {
@@ -67,7 +90,7 @@ final class Store {
         var calendarColors: [String: String] = [:]  // calendarIdentifier → "#RRGGBB"; missing = the calendar's own colour
         var menuBarModeBuiltIn: MenuBarMode = .full  // only the built-in display active
         var menuBarModeExternal: MenuBarMode = .full  // any external display connected (incl. clamshell)
-        var alertStyle: AlertStyle = .classic
+        var alertStyles: [AlertState: AlertStyle] = [:]  // the user's choices; a missing state uses its default
         // Secrets: Keychain only, deliberately not in CodingKeys (never written to config.json).
         var ntfyToken = ""  // optional Bearer token for a protected server
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
@@ -75,7 +98,7 @@ final class Store {
         private enum CodingKeys: String, CodingKey {
             case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, travelLeadMinutes,
                  agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
-                 menuBarModeBuiltIn, menuBarModeExternal, alertStyle
+                 menuBarModeBuiltIn, menuBarModeExternal, alertStyles
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
         }
 
@@ -111,10 +134,17 @@ final class Store {
             calendarColors = try c.decodeIfPresent([String: String].self, forKey: .calendarColors) ?? [:]
             menuBarModeBuiltIn = (try c.decodeIfPresent(String.self, forKey: .menuBarModeBuiltIn)).flatMap(MenuBarMode.init(rawValue:)) ?? .full
             menuBarModeExternal = (try c.decodeIfPresent(String.self, forKey: .menuBarModeExternal)).flatMap(MenuBarMode.init(rawValue:)) ?? .full
-            alertStyle = (try c.decodeIfPresent(String.self, forKey: .alertStyle)).flatMap(AlertStyle.init(rawValue:)) ?? .classic
+            // String-keyed on the wire (an enum-keyed dictionary encodes as an array). Unknown states or
+            // styles, or a wrong type, are dropped (that state uses its default); never throw, it resets the config.
+            let styles = (try? c.decodeIfPresent([String: String].self, forKey: .alertStyles)) ?? nil
+            alertStyles = Dictionary(uniqueKeysWithValues: (styles ?? [:]).compactMap { key, value in
+                AlertState(rawValue: key).flatMap { state in AlertStyle(rawValue: value).map { (state, $0) } }
+            })
         }
 
         static func normalizedAutoDismissMinutes(_ minutes: Int) -> Int { min(1440, max(1, minutes)) }
+
+        func alertStyle(for state: AlertState) -> AlertStyle { alertStyles[state] ?? state.defaultStyle }
 
         func autoDismissDate(for meeting: Meeting) -> Date? {
             let requested: Date
@@ -157,7 +187,7 @@ final class Store {
             try c.encode(calendarColors, forKey: .calendarColors)
             try c.encode(menuBarModeBuiltIn, forKey: .menuBarModeBuiltIn)
             try c.encode(menuBarModeExternal, forKey: .menuBarModeExternal)
-            try c.encode(alertStyle, forKey: .alertStyle)
+            try c.encode(Dictionary(uniqueKeysWithValues: alertStyles.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: .alertStyles)
         }
     }
 
@@ -802,7 +832,7 @@ final class Store {
     private func showPanel(_ m: Meeting, alertKey: String, token: String?) {
         guard preparePanel(m, alertKey: alertKey, resumingSnooze: token == nil) else { return }
         if let presentPanelForTesting { return presentPanelForTesting(alertKey) }
-        AlertPanel.show(m, alertKey: alertKey, style: config.alertStyle,
+        AlertPanel.show(m, alertKey: alertKey, styles: config.alertStyles,
             onAck: { [weak self] in self?.ack(alertKey) },
             onSnooze: { [weak self] minutes in self?.snooze(m, alertKey: alertKey, minutes: minutes) },
             onSnoozeStart: { [weak self] in self?.snoozeUntilStart(m, alertKey: alertKey) },

@@ -47,14 +47,17 @@ final class ScreenshotTests: XCTestCase {
                 for form in forms {
                     for dark in [false, true] {
                         let start = Date().addingTimeInterval(st.offset)
-                        let state = PanelState(); state.escalated = st.escalated
+                        let state = PanelState()
+                        state.styles = Dictionary(uniqueKeysWithValues: Store.AlertState.allCases.map { ($0, style) })
+                        state.started = st.offset <= 0
+                        state.escalated = st.escalated
                         // "worst": long title + calendar, Teams link, a series, escalated.
                         let worst = st.name == "worst"
                         let meeting = Store.Meeting(key: "d", title: worst ? "Quarterly planning sync with the platform, design and partner integrations teams" : "Design review",
                                                     start: start, end: start.addingTimeInterval(1800), hasPhysicalLocation: false,
                                                     joinURL: URL(string: worst ? "https://teams.microsoft.com/l/meetup-join/abc" : "https://meet.google.com/abc-defg-hij"),
                                                     seriesId: "series", calendarTitle: worst ? "Engineering leadership (shared)" : "Work", calendarColor: .systemBlue)
-                        let view = AlertContent(meeting: meeting, state: state, style: style, forceExpanded: form == "x",
+                        let view = AlertContent(meeting: meeting, state: state, forceExpanded: form == "x",
                                                 onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
                         let name = "\(style.rawValue)-\(st.name)-\(form)-\(dark ? "dark" : "light")"
                         let rep = try png(view, size: style.panelSize, name: name, dark: dark, dir: dir)
@@ -71,15 +74,34 @@ final class ScreenshotTests: XCTestCase {
                 rows.append("<h3>\(style.rawValue) · \(st.name)</h3><div class=\"row\">\(cells.joined())</div>")
             }
         }
-        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 380), name: "settings-alert-style", dir: dir)
-        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 380), name: "settings-alert-style-dark", dark: true, dir: dir)
+        // The default ladder, as a real alert moves through its states (no forced opening).
+        var ladder: [String] = []
+        for (alertState, offset, escalated) in [(Store.AlertState.upcoming, 160.0, false), (.started, -30, false), (.unanswered, 160, true)] {
+            for dark in [false, true] {
+                let start = Date().addingTimeInterval(offset)
+                let state = PanelState()
+                state.started = offset <= 0
+                state.escalated = escalated
+                let meeting = Store.Meeting(key: "d", title: "Design review", start: start, end: start.addingTimeInterval(1800),
+                                            hasPhysicalLocation: false, joinURL: URL(string: "https://meet.google.com/abc-defg-hij"),
+                                            seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
+                let name = "ladder-\(alertState.rawValue)-\(dark ? "dark" : "light")"
+                try png(AlertContent(meeting: meeting, state: state, onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {}),
+                        size: state.style.panelSize, name: name, dark: dark, dir: dir)
+                ladder.append("<figure class=\"\(dark ? "dark" : "light")\"><img src=\"\(name).png\" width=\"\(Int(state.style.panelSize.width))\"><figcaption>\(name) (\(state.style.rawValue))</figcaption></figure>")
+            }
+        }
+        rows.insert("<h2>Default ladder</h2><div class=\"row\">\(ladder.joined())</div><h2>Every style</h2>", at: 0)
+        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 300), name: "settings-alert-style", dir: dir)
+        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 300), name: "settings-alert-style-dark", dark: true, dir: dir)
         let html = """
             <!doctype html><meta charset="utf-8"><title>MeetAlert alert styles</title>
             <style>body{font:13px -apple-system,sans-serif;margin:24px;background:#f4f4f6}h3{margin:28px 0 8px}
             .row{display:flex;flex-wrap:wrap;gap:16px}figure{margin:0;padding:16px;border-radius:10px}
             .light{background:#dfe4ec}.dark{background:#1c1f26;color:#ccc}figcaption{margin-top:6px;font:11px ui-monospace,monospace}</style>
-            <h1>MeetAlert alert styles</h1><p>c = collapsed, x = expanded. Capsule/Island are collapsed only while upcoming and unanswered;
-            imminent, started and escalated alerts are always open. Material renders flat offscreen.</p>
+            <h1>MeetAlert alert styles</h1><p>Default ladder: Island before the meeting, Capsule after it starts, Hairline when unanswered.
+            Every style: c = collapsed, x = expanded; Capsule/Island are collapsed only before the meeting (not in
+            the last minute); started and unanswered alerts are always open. Material renders flat offscreen.</p>
             \(rows.joined(separator: "\n"))
             <h3>Settings → Alert Style</h3><div class="row"><figure class="light"><img src="settings-alert-style.png" width="520"></figure>
             <figure class="dark"><img src="settings-alert-style-dark.png" width="520"></figure></div>
@@ -94,13 +116,10 @@ final class ScreenshotTests: XCTestCase {
         let m = Store.Meeting(key: "demo", title: "Design review", start: soon, end: soon.addingTimeInterval(1800),
                               hasPhysicalLocation: false, joinURL: URL(string: "https://meet.example.com/abc-defg-hij"),
                               seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
-        func alert(_ s: Date, esc: Bool, title: String) -> AlertContent {
-            let st = PanelState(); st.escalated = esc
-            let meeting = Store.Meeting(key: "d", title: title, start: s, end: s.addingTimeInterval(1800), hasPhysicalLocation: false,
-                                        joinURL: m.joinURL, seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
-            return AlertContent(meeting: meeting, state: st, onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
-        }
-        try png(alert(soon, esc: false, title: "Design review"), size: CGSize(width: 640, height: 168), name: "popup")
+        // The default style before a meeting (Island), drawn open as on hover or in the last minute.
+        let popup = AlertContent(meeting: m, state: PanelState(), forceExpanded: true,
+                                 onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
+        try png(popup, size: Store.AlertStyle.island.panelSize, name: "popup")
         let store = Store()
         store.config.ntfyTopic = "example-topic"
         store.config.agendaTime = 8 * 60

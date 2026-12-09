@@ -38,48 +38,53 @@ struct AlertStyleTab: View {
     var body: some View {
         Form {
             Section {
-                Picker("Style", selection: $store.config.alertStyle) {
-                    ForEach(Store.AlertStyle.allCases, id: \.self) { style in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(Self.name(style))
-                            Text(Self.subtitle(style)).font(.subheadline).foregroundStyle(.secondary)
+                ForEach(Store.AlertState.allCases, id: \.self) { state in
+                    LabeledContent(Self.label(state)) {
+                        HStack(spacing: 8) {
+                            Picker(Self.label(state), selection: binding(state)) {
+                                ForEach(Store.AlertStyle.allCases, id: \.self) { Text(Self.name($0)).tag($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                            Button("Preview") { AlertPanel.showPreview(state: state, styles: store.config.alertStyles) }
                         }
-                        .padding(.vertical, 2)
-                        .tag(style)
                     }
                 }
-                .pickerStyle(.radioGroup)
             } footer: {
-                Text("Capsule and Island open when you point at or click them, in the last minute before the meeting, and when an alert goes unanswered. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
+                Text("Hairline is a flat card. Capsule is a one-line pill and Island is a dark tab under the menu bar. Before the meeting they stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
             }
             Section {
-                LabeledContent("Try the selected style with a sample meeting") {
-                    Button("Show Preview Alert") { AlertPanel.showPreview(style: store.config.alertStyle) }
+                HStack {
+                    Spacer()
+                    Button("Restore Defaults") { store.config.alertStyles = [:] }
+                        .disabled(Store.AlertState.allCases.allSatisfy { store.config.alertStyle(for: $0) == $0.defaultStyle })
                 }
             }
         }
         .formStyle(.grouped)
-        // Re-show an open preview in the new style, silently.
-        .onChange(of: store.config.alertStyle) { _, style in
-            if AlertPanel.isPreviewShowing { AlertPanel.showPreview(style: style, sound: false) }
+        // Re-show an open preview with the new choice, silently, in the state it was showing.
+        .onChange(of: store.config.alertStyles) { _, styles in
+            if AlertPanel.isPreviewShowing { AlertPanel.showPreview(state: AlertPanel.lastPreviewState, styles: styles, sound: false) }
         }
     }
 
-    private static func name(_ style: Store.AlertStyle) -> String {
+    private func binding(_ state: Store.AlertState) -> Binding<Store.AlertStyle> {
+        Binding(get: { store.config.alertStyle(for: state) }, set: { store.config.alertStyles[state] = $0 })
+    }
+
+    private static func label(_ state: Store.AlertState) -> String {
+        switch state {
+        case .upcoming: "Before the meeting"
+        case .started: "After it starts"
+        case .unanswered: "When unanswered"
+        }
+    }
+
+    static func name(_ style: Store.AlertStyle) -> String {
         switch style {
-        case .classic: "Classic"
         case .hairline: "Hairline"
         case .capsule: "Capsule"
         case .island: "Island"
-        }
-    }
-
-    private static func subtitle(_ style: Store.AlertStyle) -> String {
-        switch style {
-        case .classic: "Large card with a colour bar."
-        case .hairline: "Flat card with thin numerals and text buttons."
-        case .capsule: "One-line pill that opens to the full card."
-        case .island: "Dark tab under the menu bar that opens to the full card."
         }
     }
 }

@@ -52,17 +52,27 @@ final class ConfigLoadingTests: XCTestCase {
         XCTAssertTrue(try JSONDecoder().decode(Store.Config.self, from: JSONEncoder().encode(config)).urgentAtDesk)
     }
 
-    func testAlertStyleDefaultsClassicAndRoundTrips() throws {
-        XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: Data("{}".utf8)).alertStyle, .classic)
-        XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: Data("{\"alertStyle\":\"bogus\"}".utf8)).alertStyle, .classic)
-        for style in Store.AlertStyle.allCases {
-            var config = Store.Config()
-            config.alertStyle = style
-            let data = try JSONEncoder().encode(config)
-            XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: data).alertStyle, style)
-            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-            XCTAssertEqual(json["alertStyle"] as? String, style.rawValue)
-        }
+    func testAlertStylesDefaultToTheLadderAndRoundTrip() throws {
+        func decode(_ json: String) throws -> Store.Config { try JSONDecoder().decode(Store.Config.self, from: Data(json.utf8)) }
+        func styles(_ c: Store.Config) -> [Store.AlertStyle] { Store.AlertState.allCases.map(c.alertStyle(for:)) }
+        XCTAssertEqual(styles(try decode("{}")), [.island, .capsule, .hairline])
+        // The never-released single-style key loads, is ignored and is not written back.
+        let old = try decode("{\"alertStyle\":\"capsule\"}")
+        XCTAssertEqual(styles(old), [.island, .capsule, .hairline])
+        XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])["alertStyle"])
+        // Unknown states and styles (incl. the removed "classic") are dropped; that state uses its default.
+        XCTAssertEqual(styles(try decode("{\"alertStyles\":{\"upcoming\":\"hairline\",\"started\":\"classic\",\"bogus\":\"capsule\",\"unanswered\":\"hairline\"}}")),
+                       [.hairline, .capsule, .hairline])
+        // A wrong type never resets the rest of the config.
+        let wrong = try decode("{\"alertStyles\":\"island\",\"lateAlertMinutes\":12}")
+        XCTAssertEqual(styles(wrong), [.island, .capsule, .hairline])
+        XCTAssertEqual(wrong.lateAlertMinutes, 12)
+        var config = Store.Config()
+        config.alertStyles = [.upcoming: .capsule, .unanswered: .island]
+        let data = try JSONEncoder().encode(config)
+        XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: data), config)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["alertStyles"] as? [String: String], ["upcoming": "capsule", "unanswered": "island"])
     }
 
     func testAutoDismissNormalizesOutOfRangeAndUnknownConfigValues() throws {
