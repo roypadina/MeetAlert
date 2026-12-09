@@ -1,0 +1,251 @@
+import AppKit
+import SwiftUI
+
+/// The app's side of the guide kit (GuideState.swift + GuideWindow.swift are vendored and identical everywhere): the
+/// adapter, the pages and their pictures. A change users can see updates this file in the same change: a `news` page
+/// stamped NEXT (or, for a feature that has one, an updated stamp of NEXT plus a changed line), every `tour` page
+/// that describes it, and the CHANGELOG.
+@MainActor
+enum GuideApp {
+    static let name = "MeetAlert"
+    /// The app's site page, else its GitHub releases.
+    static let releaseNotes = URL(string: "https://apps.roypadina.synology.me/apps/meetalert/")!
+    /// Marketing version (CFBundleShortVersionString).
+    static var version: String { Store.appVersion }
+    /// Other windows the guide waits for: Welcome, the Ko-fi card, a sheet or alert. Alert panels don't count:
+    /// an unanswered one can stay up for an hour and would hold the guide back.
+    static var isBusy: Bool {
+        WelcomeWindow.isShowing || (SettingsWindow.shared.store?.supportPromptShowing ?? false)
+            || NSApp.windows.contains { $0.attachedSheet != nil }
+    }
+    /// Like every other MeetAlert window: Dock icon while open, brought to the front.
+    static func present(_ window: NSWindow) {
+        AccessoryWindows.shared.show(window)
+    }
+
+    /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
+    static let reviewedFor = "1.14.1"
+
+    static let tour: [GuidePage] = [
+        GuidePage(tour: "alerts", introduced: "NEXT",
+                  title: "Alerts that wait for you",
+                  text: "A few minutes before each meeting an alert appears at the top of the screen and stays until you act. Join opens the call, Snooze 5 Min brings it back later, and Dismiss ends the alerts for that meeting.",
+                  picture: "An alert for Design review starting in 3 minutes, with Join, Snooze 5 Min and Dismiss.", art: .alert),
+        GuidePage(tour: "alert-style", introduced: "NEXT",
+                  title: "Choose how alerts look",
+                  text: "An alert changes style as the meeting nears: Island before it, Capsule once it starts, Hairline if it goes unanswered. Settings › Alert Style picks a style for each, Preview shows it, and Restore Defaults brings this back.",
+                  picture: "The default ladder: an Island before the meeting, a Capsule after it starts, a Hairline when unanswered.", art: .ladder),
+        GuidePage(tour: "phone", introduced: "NEXT",
+                  title: "Your phone rings when you're away",
+                  text: "Set an ntfy topic in Settings › Phone and alerts also reach your phone, with ACK, Snooze 5m and Join buttons. Leave one unanswered and it comes back urgent; answering on either side quiets the other.",
+                  picture: "A phone notification: Not acknowledged: Design review, with ACK, Snooze 5m and Join Google Meet.", art: .phone),
+        GuidePage(tour: "menu-bar", introduced: "NEXT",
+                  title: "Your next meeting in the menu bar",
+                  text: "The menu bar shows your next meeting and how long until it starts. Its menu joins upcoming calls, acts on the current alert and opens Settings, where Menu Bar picks how much it shows.",
+                  picture: "The menu bar reading in 12m · Standup, with its menu open.", art: .menuBar),
+        GuidePage(tour: "calendars", introduced: "NEXT",
+                  title: "Pick your calendars and ignores",
+                  text: "Settings › Calendars picks which calendars can alert you. Settings › Ignore skips all-day events and titles with your keywords, and lists the meetings and series you ignored.",
+                  picture: "Calendars with Work, Personal and Team events on and Birthdays off, plus ignore keywords.", art: .calendars),
+    ]
+
+    /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
+    /// standard page that points existing users at the tour.
+    static let news: [GuidePage] = [
+        GuidePage(news: "guide", introduced: "NEXT",
+                  title: "New: the MeetAlert Guide",
+                  text: "A short guide walks through what MeetAlert does. Open it any time from MeetAlert Guide in the menu bar menu.",
+                  picture: "The first page of the MeetAlert Guide.", art: .alert, guide: "alerts"),
+        GuidePage(news: "alert-styles", introduced: "NEXT",
+                  title: "Alert styles",
+                  text: "Alerts come in three styles: Island, Capsule and Hairline. Each alert starts as an Island, becomes a Capsule when the meeting starts and a Hairline if it goes unanswered. Change any of them in Settings › Alert Style.",
+                  picture: "Settings › Alert Style: a style and a Preview button for each state, and Restore Defaults.", art: .styleSettings,
+                  guide: "alert-style"),
+    ]
+}
+
+/// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
+enum GuideArt: CaseIterable { case alert, ladder, phone, menuBar, calendars, styleSettings }
+
+/// One page's picture: the app's own views with made-up, fixed data (stable renders), inert, fits 512 × 250.
+struct GuidePicture: View {
+    let art: GuideArt
+
+    var body: some View {
+        Group {
+            switch art {
+            case .alert: Self.alert(.upcoming, scale: 0.86)
+            case .ladder: ladder
+            case .phone: phone
+            case .menuBar: menuBar
+            case .calendars: calendars
+            case .styleSettings: styleSettings
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// A real alert panel in `alertState` with the default ladder, drawn open, transparent inset cropped, scaled down.
+    static func alert(_ alertState: Store.AlertState, scale: CGFloat) -> some View {
+        let state = PanelState()
+        state.started = alertState == .started
+        state.escalated = alertState == .unanswered
+        let start = Date().addingTimeInterval(alertState == .started ? -30 : 160)
+        let meeting = Store.Meeting(key: "guide", title: "Design review", start: start, end: start.addingTimeInterval(1800),
+                                    hasPhysicalLocation: false, joinURL: URL(string: "https://meet.google.com/abc-defg-hij"),
+                                    seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
+        let size = state.style.expanded
+        return AlertContent(meeting: meeting, state: state, forceExpanded: true,
+                            onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
+    }
+
+    private var ladder: some View {
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
+            ForEach(Store.AlertState.allCases, id: \.self) { alertState in
+                GridRow {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AlertStyleTab.label(alertState)).font(.callout.weight(.semibold))
+                        Text(AlertStyleTab.name(alertState.defaultStyle)).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Self.alert(alertState, scale: 0.5)
+                }
+            }
+        }
+    }
+
+    private var phone: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "bell.badge.fill").foregroundStyle(.white)
+                    .frame(width: 22, height: 22).background(Color.teal, in: RoundedRectangle(cornerRadius: 5))
+                Text("NTFY").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Text("now").font(.caption).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Not acknowledged: Design review").font(.headline)
+                Text("Alert 1 of 3 — starts in 3 min. Tap ACK or Snooze.").font(.callout)
+            }
+            HStack(spacing: 8) {
+                ForEach(["ACK", "Snooze 5m", "Join Google Meet"], id: \.self) { label in
+                    Text(label).font(.callout.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 380)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.1)))
+    }
+
+    private var menuBar: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 14) {
+                Image(systemName: "wifi")
+                Image(systemName: "battery.75percent")
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                    Text("in 12m · Standup")
+                }
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Color.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                Text("Tue 9:18")
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 12)
+            .frame(width: 440, height: 24, alignment: .trailing)
+            .background(Color.primary.opacity(0.06))
+            VStack(alignment: .leading, spacing: 0) {
+                menuHeader("Current Alert")
+                menuRow("Join Google Meet")
+                menuRow("Snooze 5 Minutes")
+                menuRow("Dismiss Standup")
+                Divider().padding(.vertical, 4)
+                menuHeader("Next Up")
+                menuRow("09:30  Standup  — Join Google Meet", symbol: "video")
+                menuRow("11:00  Design review", symbol: "calendar")
+                Divider().padding(.vertical, 4)
+                menuRow("Settings…")
+            }
+            .padding(6)
+            .frame(width: 300, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.1)))
+            .padding(.trailing, 40)
+        }
+    }
+
+    private func menuHeader(_ text: String) -> some View {
+        Text(text).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 2)
+    }
+
+    private func menuRow(_ text: String, symbol: String? = nil) -> some View {
+        HStack(spacing: 6) {
+            if let symbol { Image(systemName: symbol).frame(width: 14) }
+            Text(text)
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 8).padding(.vertical, 2)
+    }
+
+    private var calendars: some View {
+        Form {
+            Section("Calendars") {
+                calendarRow("Work", .systemBlue, on: true)
+                calendarRow("Personal", .systemGreen, on: true)
+                calendarRow("Team events", .systemOrange, on: true)
+                calendarRow("Birthdays", .systemPurple, on: false)
+            }
+            Section {
+                LabeledContent("Ignore keywords", value: "focus time, lunch")
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)  // sit on the picture's own background
+        .scrollDisabled(true)
+        .frame(width: 440, height: 250)
+    }
+
+    private func calendarRow(_ name: String, _ color: NSColor, on: Bool) -> some View {
+        Toggle(isOn: .constant(on)) {
+            HStack(spacing: 6) {
+                Circle().fill(Color(nsColor: color)).frame(width: 9, height: 9)
+                Text(name)
+            }
+        }
+    }
+
+    /// The Alert Style tab's rows with fixed values (the real tab reads the user's config).
+    private var styleSettings: some View {
+        Form {
+            Section {
+                ForEach(Store.AlertState.allCases, id: \.self) { alertState in
+                    LabeledContent(AlertStyleTab.label(alertState)) {
+                        HStack(spacing: 8) {
+                            Picker(AlertStyleTab.label(alertState), selection: .constant(alertState.defaultStyle)) {
+                                ForEach(Store.AlertStyle.allCases, id: \.self) { Text(AlertStyleTab.name($0)).tag($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                            Button("Preview") {}
+                        }
+                    }
+                }
+            }
+            Section {
+                HStack {
+                    Spacer()
+                    Button("Restore Defaults") {}.disabled(true)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)  // sit on the picture's own background
+        .scrollDisabled(true)
+        .frame(width: 440, height: 250)
+    }
+}

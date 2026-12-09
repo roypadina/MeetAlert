@@ -94,6 +94,7 @@ final class ScreenshotTests: XCTestCase {
         rows.insert("<h2>Default ladder</h2><div class=\"row\">\(ladder.joined())</div><h2>Every style</h2>", at: 0)
         try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 300), name: "settings-alert-style", dir: dir)
         try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 300), name: "settings-alert-style-dark", dark: true, dir: dir)
+        try png(MenuBarTab(store: Store()), size: CGSize(width: 520, height: 340), name: "settings-menu-bar", dir: dir)  // holds the Guide section
         let html = """
             <!doctype html><meta charset="utf-8"><title>MeetAlert alert styles</title>
             <style>body{font:13px -apple-system,sans-serif;margin:24px;background:#f4f4f6}h3{margin:28px 0 8px}
@@ -107,6 +108,28 @@ final class ScreenshotTests: XCTestCase {
             <figure class="dark"><img src="settings-alert-style-dark.png" width="520"></figure></div>
             """
         try html.write(to: dir.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+    }
+
+    /// Every Guide and What's New page, light and dark: `RENDER_GUIDE=<dir> MEETALERT_TEST=1 swift test --filter ScreenshotTests`
+    /// (RENDER_GUIDE=1 → build/guide-renders). `tour-<id>[-dark].png`, `news-<id>[-dark].png`. Shows no window.
+    func testRenderGuide() throws {
+        let target = ProcessInfo.processInfo.environment["RENDER_GUIDE"] ?? ""
+        try XCTSkipIf(target.isEmpty, "dev-only")
+        let dir = target == "1" ? Self.repo.appendingPathComponent("build/guide-renders") : URL(fileURLWithPath: target, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func pages(_ list: [GuidePage], _ prefix: String, labels: [GuidePageLabel]? = nil) throws {
+            for i in list.indices {
+                for dark in [false, true] {
+                    let model = GuideModel(pages: list, labels: labels, isNews: prefix == "news")
+                    model.page = i
+                    try png(GuideView(model: model, close: {}).background(Color(nsColor: .windowBackgroundColor)),
+                            size: CGSize(width: 560, height: 520), name: "\(prefix)-\(list[i].id)\(dark ? "-dark" : "")", dark: dark, dir: dir)
+                }
+            }
+        }
+        try pages(GuideApp.tour, "tour")
+        try pages(GuideApp.news, "news", labels: GuideApp.news.map { GuidePageLabel(badge: GuideSchedule.badge($0, seen: "0").text) })
+        print("wrote \(dir.path)")
     }
 
     func testRender() throws {

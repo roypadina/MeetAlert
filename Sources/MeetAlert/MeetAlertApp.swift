@@ -34,15 +34,19 @@ struct MeetAlertApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
+        let quietLaunch = GuideLauncher.launchedAtLogin  // guide: read while launching (Open at Login = SMAppService)
+        let existingInstall = UserDefaults.standard.bool(forKey: "didShowWelcome")  // ran before; read before Welcome writes it
         // Sparkle asks on the second launch before any check; never in test runs or a bare `swift run`.
         if ProcessInfo.processInfo.environment["MEETALERT_TEST"] != "1", Bundle.main.bundleIdentifier != nil {
             _ = Updates.controller
         }
-        // First launch only (MBX-18); never in the headless test pipeline.
-        guard ProcessInfo.processInfo.environment["MEETALERT_TEST"] != "1",
-              !UserDefaults.standard.bool(forKey: "didShowWelcome") else { return }
-        UserDefaults.standard.set(true, forKey: "didShowWelcome")
-        WelcomeWindow.show()
+        // Never in the headless test pipeline.
+        guard ProcessInfo.processInfo.environment["MEETALERT_TEST"] != "1" else { return }
+        if !existingInstall {  // first launch only (MBX-18)
+            UserDefaults.standard.set(true, forKey: "didShowWelcome")
+            WelcomeWindow.show()
+        }
+        GuideLauncher.start(existingInstall: existingInstall, quietLaunch: quietLaunch)  // waits for Welcome
     }
 
     /// Automation surface (STR-6) for Shortcuts, Raycast, `open`: meetalert://settings,
@@ -65,12 +69,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opening MeetAlert again (Finder, Raycast) shows Settings: the way in when the icon is hidden (MBX-8).
     @MainActor func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { SettingsWindow.shared.show() }
+        if ProcessInfo.processInfo.environment["MEETALERT_TEST"] != "1" { GuideLauncher.userOpenedApp() }  // opens what a login launch held back
         return true
     }
 }
 
 private struct MenuContent: View {
     let store: Store
+    /// GuideKit's seen-version key: closing What's New changes it, so the "New" title refreshes (statics aren't tracked).
+    @AppStorage("guide.newsSeenVersion") private var guideNewsSeen: String?
 
     var body: some View {
         // Every panel action is also here: the panel never takes keyboard focus on its own (A11Y-8, MNU-2).
@@ -141,6 +148,19 @@ private struct MenuContent: View {
         Divider()
         Button("About MeetAlert") { AboutWindow.show() }
         Button("Welcome Guide…") { WelcomeWindow.show() }
+        if #available(macOS 15, *) {  // hold ⌥: every What's New page, unreleased ones too, for review
+            Button("MeetAlert Guide") { GuideWindow.showTour() }
+                .modifierKeyAlternate(.option) {
+                    Button("Show All What's New Pages") { GuideWindow.showAllNews() }
+                }
+        } else {
+            Button("MeetAlert Guide") { GuideWindow.showTour() }
+        }
+        if GuideLauncher.hasNews {
+            let _ = guideNewsSeen  // read here so SwiftUI tracks it
+            // shortcut: "New" in the title, as a SwiftUI menu badge isn't verified to render here; try .badge if it matters.
+            Button(GuideLauncher.hasPendingNews ? "What's New in MeetAlert · New" : "What's New in MeetAlert") { GuideWindow.showNews() }
+        }
         if #available(macOS 15, *) {  // hold ⌥: preview the support card without recording an ask
             Button("Support on Ko-fi ☕") { NSWorkspace.shared.open(AboutInfo.kofi) }
                 .modifierKeyAlternate(.option) {

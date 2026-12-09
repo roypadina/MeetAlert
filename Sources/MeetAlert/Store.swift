@@ -376,7 +376,7 @@ final class Store {
         // Not now: an alert on screen or still coming (snooze, phone escalation), setup, nobody at the desk,
         // just woken, or not settled (typing, menu, mouse held, a call) — keep the chance and retry next tick.
         guard showingAlerts.isEmpty, escalationTasks.isEmpty, !persisted.snoozedUntil.values.contains(where: { $0 > now }),
-              !WelcomeWindow.isShowing, !supportPromptShowing, !isAway(),
+              !WelcomeWindow.isShowing, !GuideWindow.isShowing, !GuideLauncher.quietForSupport(now: now), !supportPromptShowing, !isAway(),
               now.timeIntervalSince(lastWake) > 5 * 60, SupportPanel.settled() else { return }
         supportPromptAfter = nil  // one try per meeting end
         // In a meeting, or one starts within 15 min: skip; the next alerted meeting's end tries again.

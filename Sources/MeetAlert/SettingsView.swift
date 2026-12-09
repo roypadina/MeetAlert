@@ -15,6 +15,10 @@ struct MenuBarTab: View {
             } footer: {
                 Text("macOS shows the same item on every display, so MeetAlert switches by what is connected. The external setting applies whenever an external display is connected, including on the built-in screen; Macs without a built-in display always use it. Minimal shows the icon and a countdown, such as 12m or 1h.").formFooter()
             }
+            Section("Guide") {
+                GuideSettingsToggle()
+                Button("MeetAlert Guide") { GuideWindow.showTour() }
+            }
         }
         .formStyle(.grouped)
         .onChange(of: store.config.menuBarModeBuiltIn) { store.tick() }  // show the change now, not on the next 30 s tick
@@ -72,7 +76,7 @@ struct AlertStyleTab: View {
         Binding(get: { store.config.alertStyle(for: state) }, set: { store.config.alertStyles[state] = $0 })
     }
 
-    private static func label(_ state: Store.AlertState) -> String {
+    static func label(_ state: Store.AlertState) -> String {
         switch state {
         case .upcoming: "Before the meeting"
         case .started: "After it starts"
