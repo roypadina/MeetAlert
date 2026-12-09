@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-09
+
+### Added
+- Answering an alert on the Mac (Dismiss, Join, menu) within 30 seconds of an urgent phone push now also posts a silent `meetack` to your topic, the same text the phone's ACK button posts. A phone automation that rings on urgent pushes can stop on it, so acknowledging at the desk silences a phone that is still ringing.
+
 ## [1.14.0] - 2026-12-08
 
 ### Added
