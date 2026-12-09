@@ -317,6 +317,7 @@ struct AlertContent: View {
     let meeting: Store.Meeting
     let state: PanelState
     var forceExpanded = false  // review renders only: draw Capsule/Island open without hover or focus
+    var fixedNow: Date? = nil  // Guide pictures: a stopped clock, so a picture never counts down or changes style
     let onJoin: (() -> Void)?
     let onSnooze1: () -> Void
     let onSnooze5: () -> Void
@@ -335,7 +336,7 @@ struct AlertContent: View {
     var body: some View {
         // ponytail: one tick a second regardless of distance — a single panel, negligible cost.
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let remaining = meeting.start.timeIntervalSince(ctx.date)
+            let remaining = meeting.start.timeIntervalSince(fixedNow ?? ctx.date)
             let urgency: Urgency = remaining > 60 ? .upcoming : remaining > 0 ? .imminent : .started
             Group {
                 switch state.style {

@@ -29,12 +29,12 @@ enum GuideApp {
     static let tour: [GuidePage] = [
         GuidePage(tour: "alerts", introduced: "NEXT",
                   title: "Alerts that wait for you",
-                  text: "A few minutes before each meeting an alert appears at the top of the screen and stays until you act. Join opens the call, Snooze 5 Min brings it back later, and Dismiss ends the alerts for that meeting.",
-                  picture: "An alert for Design review starting in 3 minutes, with Join, Snooze 5 Min and Dismiss.", art: .alert),
+                  text: "A few minutes before each meeting an alert appears at the top of the screen. Point at it or click it to open it, then Join the call, Snooze 5 Min or Dismiss. It stays until you answer it or the meeting ends.",
+                  picture: "An open alert for Design review starting in 3 minutes, with Join, Snooze 5 Min and Dismiss.", art: .alert),
         GuidePage(tour: "alert-style", introduced: "NEXT",
                   title: "Choose how alerts look",
-                  text: "An alert changes style as the meeting nears: Island before it, Capsule once it starts, Hairline if it goes unanswered. Settings › Alert Style picks a style for each, Preview shows it, and Restore Defaults brings this back.",
-                  picture: "The default ladder: an Island before the meeting, a Capsule after it starts, a Hairline when unanswered.", art: .ladder),
+                  text: "Before the meeting an alert is a small Island that opens when you point at it. Once it starts it opens fully as a Capsule, and as a Hairline if unanswered. Settings › Alert Style changes each, with Preview and Restore Defaults.",
+                  picture: "The default ladder, each drawn open: an Island before the meeting, a Capsule after it starts, a Hairline when unanswered.", art: .ladder),
         GuidePage(tour: "phone", introduced: "NEXT",
                   title: "Your phone rings when you're away",
                   text: "Set an ntfy topic in Settings › Phone and alerts also reach your phone, with ACK, Snooze 5m and Join buttons. Leave one unanswered and it comes back urgent; answering on either side quiets the other.",
@@ -42,7 +42,7 @@ enum GuideApp {
         GuidePage(tour: "menu-bar", introduced: "NEXT",
                   title: "Your next meeting in the menu bar",
                   text: "The menu bar shows your next meeting and how long until it starts. Its menu joins upcoming calls, acts on the current alert and opens Settings, where Menu Bar picks how much it shows.",
-                  picture: "The menu bar reading in 12m · Standup, with its menu open.", art: .menuBar),
+                  picture: "The menu bar reading in 3m · Standup, with its menu open.", art: .menuBar),
         GuidePage(tour: "calendars", introduced: "NEXT",
                   title: "Pick your calendars and ignores",
                   text: "Settings › Calendars picks which calendars can alert you. Settings › Ignore skips all-day events and titles with your keywords, and lists the meetings and series you ignored.",
@@ -86,17 +86,21 @@ struct GuidePicture: View {
     }
 
     /// A real alert panel in `alertState` with the default ladder, drawn open, transparent inset cropped, scaled down.
+    /// Stopped clock (fixed times) and disabled: no countdown, no style change, and its shortcuts (Return, Esc, ⌘D)
+    /// never fire inside the Guide window.
     static func alert(_ alertState: Store.AlertState, scale: CGFloat) -> some View {
         let state = PanelState()
         state.started = alertState == .started
         state.escalated = alertState == .unanswered
-        let start = Date().addingTimeInterval(alertState == .started ? -30 : 160)
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 13, hour: 10))!
+        let now = start.addingTimeInterval(alertState == .started ? 30 : -160)
         let meeting = Store.Meeting(key: "guide", title: "Design review", start: start, end: start.addingTimeInterval(1800),
                                     hasPhysicalLocation: false, joinURL: URL(string: "https://meet.google.com/abc-defg-hij"),
                                     seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
         let size = state.style.expanded
-        return AlertContent(meeting: meeting, state: state, forceExpanded: true,
+        return AlertContent(meeting: meeting, state: state, forceExpanded: true, fixedNow: now,
                             onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
+            .disabled(true)
             .frame(width: size.width, height: size.height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
@@ -149,11 +153,11 @@ struct GuidePicture: View {
                 Image(systemName: "battery.75percent")
                 HStack(spacing: 4) {
                     Image(systemName: "calendar")
-                    Text("in 12m · Standup")
+                    Text("in 3m · Standup")
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Color.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-                Text("Tue 9:18")
+                Text("Tue 9:27")
             }
             .font(.system(size: 13))
             .padding(.horizontal, 12)
