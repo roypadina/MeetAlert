@@ -143,7 +143,10 @@ final class ScreenshotTests: XCTestCase {
         let popup = AlertContent(meeting: m, state: PanelState(), forceExpanded: true,
                                  onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
         try png(popup, size: Store.AlertStyle.island.panelSize, name: "popup")
-        let store = Store()
+        // A throwaway config dir: setting config saves it, and ~/.config/meetalert-test is shared with live test runs.
+        let configDir = FileManager.default.temporaryDirectory.appendingPathComponent("meetalert-render-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: configDir) }
+        let store = Store(configDir: configDir)
         store.config.ntfyTopic = "example-topic"
         store.config.agendaTime = 8 * 60
         try png(AlertsTab(store: store), size: CGSize(width: 520, height: 480), name: "settings-alerts")

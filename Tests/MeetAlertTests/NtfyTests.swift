@@ -2,6 +2,21 @@ import XCTest
 @testable import MeetAlert
 
 final class NtfyTests: XCTestCase {
+    func testTestRunsOnlyReachLocalhost() async {
+        XCTAssertFalse(Ntfy.allowed(URL(string: "https://ntfy.sh")!, test: true))
+        XCTAssertFalse(Ntfy.allowed(URL(string: "https://ntfy.example.com/t/json")!, test: true))
+        XCTAssertTrue(Ntfy.allowed(URL(string: "http://127.0.0.1:9")!, test: true))
+        XCTAssertTrue(Ntfy.allowed(URL(string: "http://localhost:8080")!, test: true))
+        XCTAssertTrue(Ntfy.allowed(URL(string: "https://ntfy.sh")!, test: false))  // real runs unchanged
+        // This suite runs with MEETALERT_TEST=1, so a send to a real server is skipped, not posted.
+        guard Ntfy.isTestRun else { return }
+        var c = Store.Config()
+        c.ntfyServer = "https://ntfy.invalid"
+        c.ntfyTopic = "meetalert-test-skip"
+        let ok = await Ntfy.test(cfg: c)
+        XCTAssertFalse(ok)
+    }
+
     private func cfg(token: String = "", fallback: String = "") -> Store.Config {
         var c = Store.Config()
         c.ntfyServer = "https://ntfy.example.com"
