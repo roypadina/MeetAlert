@@ -13,18 +13,23 @@ private final class KeyablePanel: NSPanel {
 /// loop (see `AlertPanel.escalated(key:)`), `started` by the view's clock; together they pick the
 /// AlertState and so the style. `isKey`/`lastMinute` keep a compact panel open.
 @MainActor @Observable final class PanelState {
-    var escalated = false { didSet { changed(from: Self.resolve(styles, started: started, escalated: oldValue), pinned: escalated != oldValue) } }
-    var started = false { didSet { changed(from: Self.resolve(styles, started: oldValue, escalated: escalated), pinned: started != oldValue) } }
-    var isKey = false { didSet { if isKey != oldValue { onPinnedChange() } } }
+    var escalated = false { didSet { update(pinned: escalated != oldValue) } }
+    var started = false { didSet { update(pinned: started != oldValue) } }
+    var isKey = false { didSet { if isKey != oldValue { onPinnedChange(); update(pinned: false) } } }
     var lastMinute = false { didSet { if lastMinute != oldValue { onPinnedChange() } } }
+    /// Pointer over the panel (set by the view after its 0.3 s close delay).
+    var pointerInside = false { didSet { if pointerInside != oldValue { update(pinned: false) } } }
     // shortcut: an open panel keeps the style map it opened with; a Settings change applies to the next alert.
-    @ObservationIgnored var styles: [Store.AlertState: Store.AlertStyle] = [:]
+    @ObservationIgnored var styles: [Store.AlertState: Store.AlertStyle] = [:] { didSet { update(pinned: false) } }
     @ObservationIgnored var onPinnedChange: () -> Void = {}  // stack height may have changed
     @ObservationIgnored var onStyleChange: () -> Void = {}   // panel size/shadow must follow the new style
     @ObservationIgnored var raise: () -> Void = {}  // hovered compact panel comes to the front of the stack
     @ObservationIgnored var observers: [NSObjectProtocol] = []
 
-    var style: Store.AlertStyle { Self.resolve(styles, started: started, escalated: escalated) }
+    /// The style on screen. It follows the state's style, except while the pointer is over the panel or it is
+    /// key: a restyle then would move the buttons under the cursor (Island's Join lands on Capsule's Snooze), so it
+    /// waits until the pointer leaves or focus goes. Escalation's sound and phone push are not held back.
+    private(set) var style: Store.AlertStyle = Store.AlertState.upcoming.defaultStyle
 
     /// Height the stack reserves: collapsed unless pinned open (hover-expansion overlaps the panel below).
     var visualHeight: CGFloat {
@@ -37,8 +42,14 @@ private final class KeyablePanel: NSPanel {
         return styles[state] ?? state.defaultStyle
     }
 
-    private func changed(from old: Store.AlertStyle, pinned: Bool) {
-        if style != old { onStyleChange() } else if pinned { onPinnedChange() }
+    private func update(pinned: Bool) {
+        let target = Self.resolve(styles, started: started, escalated: escalated)
+        if target != style, !(pointerInside || isKey) {
+            style = target
+            onStyleChange()
+        } else if pinned {
+            onPinnedChange()
+        }
     }
 }
 
@@ -351,6 +362,7 @@ struct AlertContent: View {
         .frame(width: state.style.panelSize.width, height: state.style.panelSize.height, alignment: .top)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state.style)
         .onChange(of: state.style) { hovering = false }
+        .onChange(of: hovering) { _, inside in state.pointerInside = inside }
     }
 
     func stateRow(_ urgency: Urgency) -> some View {

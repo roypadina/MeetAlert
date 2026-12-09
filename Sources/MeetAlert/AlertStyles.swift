@@ -55,6 +55,7 @@ extension AlertContent {
         .background(surface(shape, edge: Color.secondary.opacity(0.35)))
         .overlay(alignment: .top) { if state.escalated { sweepLine(urgency.signal) } }
         .clipShape(shape)
+        .modifier(HoverOpen(state: state, hovering: $hovering, generation: $hoverGeneration, shape: shape))  // holds a restyle
         .onChange(of: state.escalated, initial: true) { _, escalated in pulsing = escalated && !reduceMotion }
     }
 
@@ -247,8 +248,8 @@ extension AlertContent {
     }
 }
 
-/// Hover opens a compact panel and brings it to the front of the stack; it closes 0.3 s after the
-/// pointer leaves, so a pass across the edge doesn't flicker it.
+/// Hover opens a compact panel, brings it to the front of the stack and holds back a restyle; it ends 0.3 s
+/// after the pointer leaves, so a pass across the edge doesn't flicker it.
 private struct HoverOpen<S: Shape>: ViewModifier {
     let state: PanelState
     @Binding var hovering: Bool

@@ -454,6 +454,27 @@ final class AlertCleanupTests: XCTestCase {
         XCTAssertEqual(Store.AlertState.of(remaining: -5, escalated: true), .unanswered)
     }
 
+    func testRestyleWaitsWhileThePointerIsOverThePanelOrItIsKey() {
+        let state = PanelState()
+        var styleChanges = 0
+        state.onStyleChange = { styleChanges += 1 }
+        state.pointerInside = true
+        state.started = true
+        state.escalated = true
+        XCTAssertEqual(state.style, .island)  // held: the buttons stay where the pointer is
+        XCTAssertEqual(styleChanges, 0)
+        state.pointerInside = false
+        XCTAssertEqual(state.style, .hairline)  // applied once, straight to the latest state's style
+        XCTAssertEqual(styleChanges, 1)
+
+        let key = PanelState()
+        key.isKey = true
+        key.started = true
+        XCTAssertEqual(key.style, .island)
+        key.isKey = false
+        XCTAssertEqual(key.style, .capsule)
+    }
+
     func testPanelStyleFollowsTheLadderAndReportsOnlyRealChanges() {
         let state = PanelState()
         var styleChanges = 0
