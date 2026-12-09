@@ -1,4 +1,4 @@
-// MeetAlert demo: the real AlertContent view (AlertPanel.swift + Theme.swift, compiled unchanged) over fake data.
+// MeetAlert demo: the real AlertContent view (AlertPanel.swift + AlertStyles.swift + Theme.swift, compiled unchanged) over fake data.
 // Menu rows are copied verbatim from MenuContent in MeetAlertApp.swift; status text/symbol follow Store.swift at the fake clock.
 import AppKit
 import SwiftUI
@@ -26,7 +26,8 @@ private let menuRows: [MenuMock.Row] = [
     .item("Edit Config File…"),                                                          // :127
     .separator,
     .item("About MeetAlert"),                                                            // :129
-    .item("Welcome Guide…"),                                                             // :130
+    .item("Welcome Guide…"),                                                             // :150
+    .item("MeetAlert Guide"),                                                            // :152
     .item("Support on Ko-fi ☕"),                                                         // :131
     .item("Quit MeetAlert", key: "⌘Q"),                                                  // :132
 ]
@@ -38,19 +39,26 @@ private let clock941 = Demo.clock
 private let clock943 = "Thu Oct 30 9:43 AM"
 
 private let W = Demo.size.width, H = Demo.size.height
-private let panelOrigin = CGPoint(x: W / 2 - 320, y: Demo.barHeight + 12)  // AlertPanel.frame(forIndex:): centred, 12 pt below the bar
-private let joinButton = CGPoint(x: panelOrigin.x + 84, y: panelOrigin.y + 134)  // centre of "Join Zoom" in the 640x168 card
+// The default style before a meeting is Island (Store.AlertState.upcoming.defaultStyle): AlertPanel.frames(for:screen:) puts its
+// panel flush under the menu bar, centred; the panel frame includes a transparent inset for the view's own shadow.
+private let island = Store.AlertStyle.island
+private let panelOrigin = CGPoint(x: W / 2 - island.panelSize.width / 2, y: Demo.barHeight)
+private let islandTab = CGPoint(x: panelOrigin.x + island.panelSize.width / 2, y: panelOrigin.y + 20)  // centre of the collapsed tab
+private let joinButton = CGPoint(x: panelOrigin.x + 91, y: panelOrigin.y + 104)  // centre of "Join" in the open Island
 
-@MainActor private func alertImage() -> CGImage {
+/// The alert as AlertPanel shows it: collapsed (pointer away) or open (hover), with the default style ladder.
+@MainActor private func alertImage(open: Bool) -> CGImage {
     DemoClock.now = at(9, 43, 2)  // 178 s to go: "3 min", calm hue, as the default 3-minutes-before alert (Store.swift:38) shows
-    return renderView(AlertContent(meeting: design, state: PanelState(), onJoin: {}, onSnooze1: {}, onSnooze5: {},
-                                   onSnoozeStart: {}, onIgnore: {}, onDismiss: {}))!
+    let size = island.panelSize
+    return renderView(AlertContent(meeting: design, state: PanelState(), forceExpanded: open, onJoin: {}, onSnooze1: {}, onSnooze5: {},
+                                   onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
+        .frame(width: size.width, height: size.height))!
 }
 
 @MainActor private func menuBarFrame(_ s: StatusItem) -> CGRect { Canvas(background: nil).menuBar(app: s) }
 
 @MainActor func meetAlertScenes() -> [Scene] {
-    let alert = alertImage()
+    let collapsed = alertImage(open: false), opened = alertImage(open: true)
     let item = menuBarFrame(in5)
     let menu = Canvas.menuFrame(menuRows, under: item)
     let rowFrames = MenuMock.frames(menuRows).map { $0.offsetBy(dx: menu.minX, dy: menu.minY) }
@@ -80,26 +88,30 @@ private let joinButton = CGPoint(x: panelOrigin.x + 84, y: panelOrigin.y + 134) 
         return c.image
     }
 
-    // 3. the alert panel: AlertPanel.show animates alpha + a 14 pt slide over 0.28 s
-    let s3 = Scene(name: "alert", duration: 3.0, caption: "A panel stays on screen until you act") { t in
+    // 3. the alert: AlertPanel.show animates alpha + a 14 pt slide over 0.28 s; Island starts as a small tab
+    let s3 = Scene(name: "alert", duration: 3.0, caption: "A small Island waits at the top of the screen") { t in
         let c = Canvas()
         c.menuBar(app: in3, clock: clock943)
         let slide = easeOut(ramp(t, 0.35, 0.63))
-        c.panel(alert, at: CGPoint(x: panelOrigin.x, y: panelOrigin.y - 14 * (1 - slide)), radius: Theme.panelRadius, alpha: CGFloat(slide))
+        c.draw(collapsed, at: CGPoint(x: panelOrigin.x, y: panelOrigin.y - 14 * (1 - slide)), alpha: CGFloat(slide))
         return c.image
     }
 
-    // 4. Join: AlertPanel.remove fades the panel out over 0.15 s
+    // 4. point at it: it opens (HoverOpen); Join: AlertPanel.remove fades the panel out over 0.15 s
     let path4 = CursorPath(start: CGPoint(x: W * 0.72, y: H * 0.50),
-                           moves: [.init(t0: 0.20, t1: 0.95, to: joinButton)],
-                           clicks: [1.25])
-    let s4 = Scene(name: "join", duration: 2.3, caption: "Join opens the call and ends the alert") { t in
+                           moves: [.init(t0: 0.20, t1: 0.90, to: islandTab),
+                                   .init(t0: 1.50, t1: 2.05, to: joinButton)],
+                           clicks: [2.40])
+    let s4 = Scene(name: "join", duration: 3.5, caption: "Point at it to open it, then Join the call") { t in
         let c = Canvas()
         c.menuBar(app: in3, clock: clock943)
-        let gone = ramp(t, 1.25, 1.40)
-        if gone < 1 { c.panel(alert, at: panelOrigin, radius: Theme.panelRadius, alpha: CGFloat(1 - gone)) }
+        let open = ramp(t, 0.90, 1.15), gone = ramp(t, 2.40, 2.55)
+        if gone < 1 {
+            if open < 1 { c.draw(collapsed, at: panelOrigin, alpha: CGFloat((1 - open) * (1 - gone))) }
+            if open > 0 { c.draw(opened, at: panelOrigin, alpha: CGFloat(open * (1 - gone))) }
+        }
         let click = path4.click(t)
-        c.cursor(at: path4.position(t), alpha: CGFloat(ramp(t, 0.1, 0.3) * (1 - ramp(t, 1.45, 1.70))), press: click.press, pulse: click.pulse)
+        c.cursor(at: path4.position(t), alpha: CGFloat(ramp(t, 0.1, 0.3) * (1 - ramp(t, 2.60, 2.85))), press: click.press, pulse: click.pulse)
         return c.image
     }
     return [s1, s2, s3, s4]

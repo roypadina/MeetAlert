@@ -27,23 +27,23 @@ enum GuideApp {
     static let reviewedFor = "1.14.1"
 
     static let tour: [GuidePage] = [
-        GuidePage(tour: "alerts", introduced: "NEXT",
+        GuidePage(tour: "alerts", introduced: "1.15.0",
                   title: "Alerts that wait for you",
                   text: "A few minutes before each meeting an alert appears at the top of the screen. Point at it or click it to open it, then Join the call, Snooze 5 Min or Dismiss. It stays until you answer it or the meeting ends.",
                   picture: "An open alert for Design review starting in 3 minutes, with Join, Snooze 5 Min and Dismiss.", art: .alert),
-        GuidePage(tour: "alert-style", introduced: "NEXT",
+        GuidePage(tour: "alert-style", introduced: "1.15.0",
                   title: "Choose how alerts look",
                   text: "Before the meeting an alert is a small Island that opens when you point at it. Once it starts it opens fully as a Capsule, and as a Hairline if unanswered. Settings › Alert Style changes each, with Preview and Restore Defaults.",
                   picture: "The default ladder, each drawn open: an Island before the meeting, a Capsule after it starts, a Hairline when unanswered.", art: .ladder),
-        GuidePage(tour: "phone", introduced: "NEXT",
+        GuidePage(tour: "phone", introduced: "1.15.0",
                   title: "Your phone rings when you're away",
                   text: "Set an ntfy topic in Settings › Phone and alerts also reach your phone, with ACK, Snooze 5m and Join buttons. Leave one unanswered and it comes back urgent; answering on either side quiets the other.",
                   picture: "A phone notification: Not acknowledged: Design review, with ACK, Snooze 5m and Join Google Meet.", art: .phone),
-        GuidePage(tour: "menu-bar", introduced: "NEXT",
+        GuidePage(tour: "menu-bar", introduced: "1.15.0",
                   title: "Your next meeting in the menu bar",
                   text: "The menu bar shows your next meeting and how long until it starts. Its menu joins upcoming calls, acts on the current alert and opens Settings, where Menu Bar picks how much it shows.",
                   picture: "The menu bar reading in 3m · Standup, with its menu open.", art: .menuBar),
-        GuidePage(tour: "calendars", introduced: "NEXT",
+        GuidePage(tour: "calendars", introduced: "1.15.0",
                   title: "Pick your calendars and ignores",
                   text: "Settings › Calendars picks which calendars can alert you. Settings › Ignore skips all-day events and titles with your keywords, and lists the meetings and series you ignored.",
                   picture: "Calendars with Work, Personal and Team events on and Birthdays off, plus ignore keywords.", art: .calendars),
@@ -52,11 +52,11 @@ enum GuideApp {
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
     /// standard page that points existing users at the tour.
     static let news: [GuidePage] = [
-        GuidePage(news: "guide", introduced: "NEXT",
+        GuidePage(news: "guide", introduced: "1.15.0",
                   title: "New: the MeetAlert Guide",
                   text: "A short guide walks through what MeetAlert does. Open it any time from MeetAlert Guide in the menu bar menu.",
                   picture: "The first page of the MeetAlert Guide.", art: .alert, guide: "alerts"),
-        GuidePage(news: "alert-styles", introduced: "NEXT",
+        GuidePage(news: "alert-styles", introduced: "1.15.0",
                   title: "Alert styles",
                   text: "Alerts come in three styles: Island, Capsule and Hairline. Each alert starts as an Island, becomes a Capsule when the meeting starts and a Hairline if it goes unanswered. Change any of them in Settings › Alert Style.",
                   picture: "Settings › Alert Style: a style and a Preview button for each state, and Restore Defaults.", art: .styleSettings,
