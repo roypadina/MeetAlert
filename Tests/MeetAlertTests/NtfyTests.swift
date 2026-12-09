@@ -12,7 +12,7 @@ final class NtfyTests: XCTestCase {
     }
 
     func testMacAckMatchesThePhoneAckEcho() {
-        let p = Ntfy.macAckPayload(token: "abc123", cfg: cfg())
+        let p = Ntfy.macAckPayload(body: "meetack abc123", cfg: cfg())
         XCTAssertEqual(p.message, "meetack abc123")  // the phone's Tasker ring stop matches this body
         XCTAssertEqual(p.priority, 1)
         XCTAssertEqual(p.tags, ["meetalert", "wastebasket"])

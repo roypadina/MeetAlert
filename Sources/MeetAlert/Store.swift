@@ -749,7 +749,7 @@ final class Store {
                     await MainActor.run { self.ack(alertKey, onMac: false) }
                     return
                 case .snoozed:
-                    await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5) }
+                    await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5, onMac: false) }
                     return
                 case .timedOut:
                     guard Date() < expiry, quietUntil == nil else { return }
@@ -757,7 +757,7 @@ final class Store {
                                                 attempt: attempt + 1, of: maxUrgent)
                     await MainActor.run {
                         self.lastPushFailed = !ok
-                        if ok { self.lastUrgentPush[m.key] = Date() }
+                        if ok, !self.persisted.alertedKeys.contains("\(m.key)@dismissed") { self.lastUrgentPush[m.key] = Date() }
                         AlertPanel.escalated(key: alertKey)  // desktop panel says "phone alerted" too
                     }
                     if testMode { await MainActor.run { self.emit("escalated \(token)") } }
@@ -770,7 +770,7 @@ final class Store {
             let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode, priority: urgent ? "urgent" : "high")
             await MainActor.run {
                 self.lastPushFailed = !ok
-                if ok && urgent { self.lastUrgentPush[m.key] = Date() }
+                if ok, urgent, !self.persisted.alertedKeys.contains("\(m.key)@dismissed") { self.lastUrgentPush[m.key] = Date() }
             }
         }
     }
@@ -839,16 +839,24 @@ final class Store {
     func ack(_ key: String, onMac: Bool = true) {
         guard let at = key.lastIndex(of: "@") else { return stopAlert(key) }
         let meetingKey = String(key[..<at])
-        if let sent = lastUrgentPush.removeValue(forKey: meetingKey), onMac, Date().timeIntervalSince(sent) < 30 {
-            let token = Self.hashToken(key), cfg = config
-            Task { await Ntfy.macAck(token: token, cfg: cfg) }
-        }
+        if onMac { quietPhone(meetingKey, body: "meetack \(Self.hashToken(key))") }
+        lastUrgentPush[meetingKey] = nil
         stopAlerts(for: meetingKey)
         persisted.alertedKeys.insert("\(meetingKey)@dismissed")
         saveState()
     }
 
-    func snooze(_ m: Meeting, alertKey: String, minutes: Int) {
+    /// Answered on the Mac moments after an urgent push: the phone may still be ringing. Post the body the
+    /// phone's own ACK/Snooze tap posts, so a ring automation keyed on it stops (see Ntfy.macAck).
+    /// Snooze sends meetsnooze, never meetack: a later offset's listener looks back 30 s for ACKs.
+    private func quietPhone(_ meetingKey: String, body: String) {
+        guard let sent = lastUrgentPush.removeValue(forKey: meetingKey), Date().timeIntervalSince(sent) < 30 else { return }
+        let cfg = config
+        Task { await Ntfy.macAck(body: body, cfg: cfg) }
+    }
+
+    func snooze(_ m: Meeting, alertKey: String, minutes: Int, onMac: Bool = true) {
+        if onMac { quietPhone(m.key, body: "meetsnooze \(Self.hashToken(alertKey))") }
         stopAlert(alertKey)
         let now = Date()
         let requested = now.addingTimeInterval(Double(minutes * 60))
@@ -857,6 +865,7 @@ final class Store {
     }
 
     func snoozeUntilStart(_ m: Meeting, alertKey: String) {
+        quietPhone(m.key, body: "meetsnooze \(Self.hashToken(alertKey))")
         stopAlert(alertKey)
         guard m.start > Date() else { return }  // already started — "until start" would be the past; stopping is enough
         persisted.snoozedUntil[alertKey] = m.start

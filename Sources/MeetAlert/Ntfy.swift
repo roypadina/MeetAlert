@@ -122,16 +122,17 @@ enum Ntfy {
     // along on THAT outgoing request to keep the echo silent instead of a second full-priority ping.
     private static let echoSilencingHeaders = ["X-Priority": "min", "X-Tags": "wastebasket"]
 
-    /// Answered at the Mac: post the same body the phone's ACK tap posts, so a phone ring keyed on it
-    /// (Tasker `%message` ~ `meetack*`) stops too. Silent like the tap's echo; no footer, the body is matched exactly.
-    static func macAckPayload(token: String, cfg: Store.Config) -> Publish {
-        Publish(topic: cfg.ntfyTopic, title: "Acknowledged on the Mac", message: "meetack \(token)", priority: 1,
+    /// Answered at the Mac: post the same body the phone's ACK/Snooze tap posts (`meetack <token>` /
+    /// `meetsnooze <token>`), so a phone ring keyed on it (Tasker `%message` ~ `meetack*`) stops too.
+    /// Silent like the tap's echo; no footer, the body is matched exactly. Primary topic only.
+    static func macAckPayload(body: String, cfg: Store.Config) -> Publish {
+        Publish(topic: cfg.ntfyTopic, title: "Answered on the Mac", message: body, priority: 1,
                 tags: ["meetalert", "wastebasket"])
     }
 
-    static func macAck(token: String, cfg: Store.Config) async {
+    static func macAck(body: String, cfg: Store.Config) async {
         guard !cfg.ntfyTopic.isEmpty, let url = URL(string: cfg.ntfyServer) else { return }
-        let r = await post(macAckPayload(token: token, cfg: cfg), to: url, headers: authHeaders(for: url, cfg: cfg))
+        let r = await post(macAckPayload(body: body, cfg: cfg), to: url, headers: authHeaders(for: url, cfg: cfg))
         log(event: eventID(), topic: cfg.ntfyTopic, result: r)
     }
 
