@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-09
+
+### Fixed
+- With two or more alerts on screen, pointing at a small Island or Capsule opened it on top of the alert below. The alerts below now slide down to make room and slide back when it closes.
+
 ## [1.15.0] - 2026-12-09
 
 ### Added
