@@ -18,7 +18,7 @@ private final class KeyablePanel: NSPanel {
     var isKey = false { didSet { if isKey != oldValue { onPinnedChange(); update(pinned: false) } } }
     var lastMinute = false { didSet { if lastMinute != oldValue { onPinnedChange() } } }
     /// Pointer over the panel (set by the view after its 0.3 s close delay).
-    var pointerInside = false { didSet { if pointerInside != oldValue { update(pinned: false) } } }
+    var pointerInside = false { didSet { if pointerInside != oldValue { update(pinned: true) } } }
     // shortcut: an open panel keeps the style map it opened with; a Settings change applies to the next alert.
     @ObservationIgnored var styles: [Store.AlertState: Store.AlertStyle] = [:] { didSet { update(pinned: false) } }
     @ObservationIgnored var onPinnedChange: () -> Void = {}  // stack height may have changed
@@ -31,9 +31,10 @@ private final class KeyablePanel: NSPanel {
     /// waits until the pointer leaves or focus goes. Escalation's sound and phone push are not held back.
     private(set) var style: Store.AlertStyle = Store.AlertState.upcoming.defaultStyle
 
-    /// Height the stack reserves: collapsed unless pinned open (hover-expansion overlaps the panel below).
+    /// Height the stack reserves: collapsed unless open. Hovered counts as open, so a compact panel that opens
+    /// pushes the panels below it down (reflow) instead of covering them; it stays put itself.
     var visualHeight: CGFloat {
-        guard let collapsed = style.collapsed, !(escalated || started || isKey || lastMinute) else { return style.expanded.height }
+        guard let collapsed = style.collapsed, !(escalated || started || isKey || lastMinute || pointerInside) else { return style.expanded.height }
         return collapsed.height
     }
 
@@ -289,6 +290,7 @@ enum AlertPanel {
 
     /// Distance from the stack top for each panel. Clamps to the last fully-visible slot — beyond that,
     /// extra panels overlap the last slot instead of computing a Y coordinate below the screen's bottom edge.
+    // shortcut: more alerts than fit the screen overlap the last slot (no "+N more"), rare; add one if it happens.
     static func stackOffsets(_ heights: [CGFloat], gap: CGFloat, room: CGFloat) -> [CGFloat] {
         var next: CGFloat = 0
         var lastFit: CGFloat = 0
