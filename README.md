@@ -29,7 +29,7 @@ stops being an excuse.
 brew install --cask roypadina/tap/meetalert
 ```
 
-![MeetAlert popup: a meeting alert panel with a live countdown, the event title, its calendar, and Join / Snooze / Dismiss / Ignore buttons](docs/screenshots/popup.png)
+![MeetAlert alert in the Island style, open: a live countdown, the event title, its calendar, and Join / Snooze / Dismiss / Ignore buttons](docs/screenshots/popup.png)
 
 </div>
 
@@ -57,9 +57,10 @@ brew install --cask roypadina/tap/meetalert
 
 - **Multiple alerts per meeting** at whatever offsets you configure — minutes before, at start, or after (a late nag) — not just one.
 - **Desktop popup** that stays on screen until you act on it or the meeting ends (Auto-dismiss in Settings: meeting end, minutes after start, or Never) — no silently missed alert — shown on whichever display your mouse is on.
-- **Live countdown that changes colour as it gets close** — a large ticking numeral (minutes, then seconds, then how late you are) with the whole card shifting cyan → amber → red, and a pulsing rim once escalation has pinged your phone. State is always spelled out in words and icons too, never colour alone.
+- **Three alert styles, one per moment** — **Island**, **Capsule** and **Hairline**. By default an alert starts as a small Island at the top of the screen, opens as a Capsule when the meeting starts and becomes a Hairline if it goes unanswered. **Settings → Alert Style** picks the style for each of those moments, with Preview and Restore Defaults.
+- **Live countdown that changes colour as it gets close** — ticking minutes, then seconds, then how late you are, in cyan → amber → coral, plus a pulsing bell or glow once escalation has pinged your phone. State is always spelled out in words and icons too, never colour alone.
 - **A colour per calendar** — each alert shows its calendar's name and colour dot, starting from the colour macOS already uses in Calendar.app and overridable per calendar in Settings → Calendars.
-- **Keyboard shortcuts on the popup** — click the card once (this never steals focus from the app you're typing in), then `↩`/`J` join · `5` snooze 5m · `1` snooze 1m · `T` until start · `esc` snooze. The two final actions need a modifier on purpose, so ordinary typing can never kill an alert: `⌘D` dismiss, `⌘⇧I` ignore.
+- **Keyboard shortcuts on the popup** — click the alert once (this never steals focus from the app you're typing in), then `↩`/`J` join · `5` snooze 5m · `1` snooze 1m · `T` until start · `esc` snooze. The two final actions need a modifier on purpose, so ordinary typing can never kill an alert: `⌘D` dismiss, `⌘⇧I` ignore.
 - **One-tap Join** — a prominent Join button (and a matching push action) opens the Zoom/Meet/Teams/Webex/Whereby link straight from the alert, and every upcoming meeting with a link is joinable from the menu bar too.
 - **Phone push via [ntfy](https://ntfy.sh)** at the same moment, with tappable **ACK**, **Join**, and **Snooze 5m** actions.
 - **Away-aware escalation** — idle past a threshold or screen-locked, and the first push already goes out at urgent priority instead of waiting on a grace window nobody at the desk would see. *Urgent even at the Mac* does the same while you're at the desk.
@@ -97,7 +98,9 @@ On first launch macOS will prompt for **Calendar** access — MeetAlert can't se
 without it. A **Welcome** window then offers to **open MeetAlert at login** (you can change it
 any time in Settings → Alerts, or in **System Settings → General → Login Items & Extensions**);
 MeetAlert never adds itself silently. Reopen the Welcome window any time from **Welcome Guide…** in the
-status menu. See the
+status menu. **MeetAlert Guide** in the same menu is a short illustrated tour (alerts, alert styles,
+phone, menu bar, calendars), and **What's New in MeetAlert** shows what changed after an update
+(turn that off in Settings → Menu Bar → Guide). See the
 [Installation wiki page](https://github.com/roypadina/MeetAlert/wiki/Installation).
 
 ### Updating
@@ -190,12 +193,31 @@ changes with urgency rather than decoration.
 | Starting in | more than 60 s to go | cyan | minutes (`3` / `min`) |
 | Starting in | 60 s or less | amber | seconds (`35` / `sec`) |
 | Started | at or after the start | coral | `now`, then `+2` / `min late` |
-| Not acknowledged — phone alerted | escalation has pushed to your phone | keeps the state colour | unchanged, rim thickens and pulses |
+| Not acknowledged — phone alerted | escalation has pushed to your phone | keeps the state colour | unchanged; a bell replaces the state icon |
 
-Urgency is never colour alone — the state word, the icon, the rim width and the countdown's unit
-all change together, so it survives colour-blindness, Increase Contrast (which drops the
-translucency for an opaque background and a heavier border) and Reduce Motion (which keeps the
-fades and drops the movement).
+### Alert styles
+
+| Style | Look | Default for |
+|---|---|---|
+| **Island** | a dark tab hugging the top edge (icon, state, countdown) that opens into the full alert | before the meeting |
+| **Capsule** | a rounded pill with the countdown, title and Join, opening into the full row of actions | after it starts |
+| **Hairline** | a flat card with a thin edge, always open | when unanswered |
+
+Island and Capsule open when you point at them or click them, in the last minute, once the meeting
+has started and once escalation has pinged your phone, so hover is never the only way in. Each
+style shows escalation its own way: Island glows, Capsule's bell pulses, Hairline sweeps a line
+across its top edge.
+
+**Settings → Alert Style** has one row per moment (**Before the meeting**, **After it starts**,
+**When unanswered**), each with a style picker and **Preview**; **Restore Defaults** brings back
+Island → Capsule → Hairline. An alert switches style in place when its moment changes, but never
+while your pointer is on it or it has keyboard focus — it waits until you move away, so a button
+never jumps out from under a click.
+
+Urgency is never colour alone — the state word, the icon and the countdown's unit all change
+together, so it survives colour-blindness, Increase Contrast (an opaque background, a heavier
+edge and an outline on every button except the filled one) and Reduce Motion (the pulses and slides drop to
+fades or nothing).
 
 Each meeting occurrence has at most one visible popup. A newer scheduled reminder replaces its
 earlier reminder and retires the older escalation and snooze. Different meetings can still appear
@@ -204,7 +226,7 @@ at the same time.
 The row of actions is **Join <provider>** (the one filled button, `↩`), **Snooze 5m**,
 **Dismiss** (`⌘D`), **Ignore**/**Ignore series** (`⌘⇧I`), and **More ▾** holding the two
 remaining snoozes. With no meeting link, Dismiss becomes the filled button — there's always
-exactly one. Nothing about the layout changes on hover; only the buttons themselves light up.
+exactly one.
 
 ## How it works
 
@@ -254,6 +276,7 @@ raw file editing.
 | `ntfyServer` | `"https://ntfy.sh"` | Base URL of your ntfy server. |
 | `ntfyTopic` | `""` (empty) | Your private ntfy topic. **Empty means phone push is off** — desktop popups still work, nothing goes to your phone. See [ntfy setup](#ntfy-setup). |
 | `calendarColors` | `{}` | Per-calendar colour override for the popup's calendar dot, as `calendarIdentifier` → `"#RRGGBB"`. Anything missing (or an unparseable value) falls back to that calendar's own macOS colour. Set it from Settings → Calendars rather than by hand. |
+| `alertStyles` | `{}` | Alert style per moment: keys `upcoming`, `started`, `unanswered`; values `island`, `capsule`, `hairline` — e.g. `{"upcoming": "hairline"}`. A missing or unknown entry uses the default ladder (Island → Capsule → Hairline). Set it from Settings → Alert Style. |
 | `menuBarModeBuiltIn` | `"full"` | Menu bar text when only the built-in display is active: `"full"` = time and title (`in 12m · Standup`), `"timeOnly"` = `in 12m`, `"minimal"` = icon plus `12m` / `1h` (whole hours from 60 minutes). Warnings always show their text. |
 | `menuBarModeExternal` | `"full"` | Same choices, used whenever any external display is connected (including mirroring and clamshell; a Mac without a built-in display always uses this one). macOS draws one item on every display, so it applies to the built-in screen too while a monitor is plugged in. |
 | `calendarIds` | `null` | `null` = every calendar. `[]` (untick every calendar in Settings) = watch **nothing**, on purpose — menu bar shows "no calendars selected". A non-empty list that matches zero live calendars (e.g. an account was re-added and identifiers rotated) is treated as **stale**, not deliberate: MeetAlert falls back to every calendar and shows a ⚠︎ warning instead of going silently dead. |

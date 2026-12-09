@@ -511,10 +511,8 @@ struct SignalButtonStyle: ButtonStyle {
                 .background(
                     Capsule()
                         .fill(prominent ? AnyShapeStyle(signal) : AnyShapeStyle(Color.primary.opacity(hover ? 0.14 : 0.08)))
-                        .overlay(Capsule().strokeBorder(
-                            prominent ? AnyShapeStyle(.clear)
-                                : contrast == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(signal.opacity(hover ? 0.7 : 0.35)),
-                            lineWidth: contrast == .increased ? 1.5 : 1))
+                        // No outline (Roy): soft fill only; an edge under Increase Contrast so it still reads as a button.
+                        .overlay(Capsule().strokeBorder(contrast == .increased && !prominent ? Color.primary : .clear, lineWidth: 1.5))
                 )
                 // Hover never brightens the filled button: white on a lighter fill fell to ~4.1:1.
                 .opacity(prominent && hover ? 0.92 : 1)
