@@ -55,7 +55,7 @@ struct AlertStyleTab: View {
                     }
                 }
             } footer: {
-                Text("Hairline is a flat card. Capsule is a one-line pill and Island is a dark tab under the menu bar. Before the meeting they stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
+                Text("Hairline is a flat card. Capsule is a one-line pill and Island is a dark tab under the menu bar. Before the meeting Capsule and Island stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
             }
             Section {
                 HStack {

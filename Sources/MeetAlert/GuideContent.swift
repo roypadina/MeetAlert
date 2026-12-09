@@ -38,7 +38,7 @@ enum GuideApp {
         GuidePage(tour: "phone", introduced: "1.15.0",
                   title: "Your phone rings when you're away",
                   text: "Set an ntfy topic in Settings › Phone and alerts also reach your phone, with ACK, Snooze 5m and Join buttons. Leave one unanswered and it comes back urgent; answering on either side quiets the other.",
-                  picture: "A phone notification: Not acknowledged: Design review, with ACK, Snooze 5m and Join Google Meet.", art: .phone),
+                  picture: "A phone notification for Design review starting in 3 minutes, with ACK, Join Google Meet and Snooze 5m.", art: .phone),
         GuidePage(tour: "menu-bar", introduced: "1.15.0",
                   title: "Your next meeting in the menu bar",
                   text: "The menu bar shows your next meeting and how long until it starts. Its menu joins upcoming calls, acts on the current alert and opens Settings, where Menu Bar picks how much it shows.",
@@ -173,11 +173,11 @@ struct GuidePicture: View {
                 Text("now").font(.caption).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text("Not acknowledged: Design review").font(.headline)
-                Text("Alert 1 of 3 — starts in 3 min. Tap ACK or Snooze.").font(.callout)
+                Text("Design review · 10:00").font(.headline)
+                Text("Starts in 3 min (10:00–10:30)\nGoogle Meet — tap Join").font(.callout)
             }
             HStack(spacing: 8) {
-                ForEach(["ACK", "Snooze 5m", "Join Google Meet"], id: \.self) { label in
+                ForEach(["ACK", "Join Google Meet", "Snooze 5m"], id: \.self) { label in
                     Text(label).font(.callout.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 7)
                         .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 }

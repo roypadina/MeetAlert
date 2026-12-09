@@ -185,8 +185,7 @@ normal priority-5 notification you can silence, and a single **ACK** genuinely e
 
 ## The popup
 
-One instrument, read from across the room: a big monospaced-digit countdown, and a colour that
-changes with urgency rather than decoration.
+One instrument: a live countdown, and a colour that changes with urgency rather than decoration.
 
 | State | When | Colour | Countdown |
 |---|---|---|---|
@@ -223,8 +222,8 @@ Each meeting occurrence has at most one visible popup. A newer scheduled reminde
 earlier reminder and retires the older escalation and snooze. Different meetings can still appear
 at the same time.
 
-The row of actions is **Join <provider>** (the one filled button), **Snooze 5m**,
-**Dismiss**, **Ignore**/**Ignore series**, and **More ▾** holding the two
+The row of actions is **Join** (the one filled button; Hairline says **Join <provider>**), **Snooze 5 Min**,
+**Dismiss**, **Ignore**/**Ignore Series**, and **More ▾** holding the two
 remaining snoozes. With no meeting link, Dismiss becomes the filled button — there's always
 exactly one.
 
@@ -235,7 +234,7 @@ exactly one.
 | Each offset in `alertMinutesBefore` (before, at, or after start), plus one `travelLeadMinutes` offset for meetings with a physical address | Desktop popup appears on whichever screen your mouse is on, **and** an ntfy push goes out with **ACK**, **Join <provider>** (if there's a meeting link), and **Snooze 5m** actions. Tapping the push body itself opens the meeting link. |
 | You're away from the Mac (idle past `awayIdleSeconds`, or the screen is locked) | That first push skips the high-priority grace window and goes straight out at **urgent** priority — nobody's at the desk to see the popup anyway. Same at the desk when `urgentAtDesk` is on. Not for the travel-lead alert, which stays high. |
 | Several offsets of the same meeting come due in one scan (e.g. the event synced in late) | They collapse into **one** alert — the latest due one — instead of stacking popups. |
-| Anything up to escalation | Clicking **Dismiss**, **Join**, **Snooze**, **Till start**, or **Ignore forever** on the popup — or tapping **ACK** on the push — counts as acknowledged; escalation stops. Tapping **Snooze 5m** on the push snoozes it (clamped to the meeting's start) and also stops escalation. Tapping **ACK** or **Snooze 5m** on the push also clears that notification from the phone and marks it read — but it does **not** stop ntfy's insistent ring if you enabled that; see [Why not ntfy's insistent ring?](#why-not-ntfys-insistent-ring). Tapping **Join** on the *push* only opens the meeting — it does **not** ack (that action never reports back to MeetAlert); the desktop popup's Join button does both. |
+| Anything up to escalation | Clicking **Dismiss**, **Join**, **Snooze 5 Min**, **Ignore**/**Ignore Series**, or a snooze under **More** on the popup — or tapping **ACK** on the push — counts as acknowledged; escalation stops. Tapping **Snooze 5m** on the push snoozes it (clamped to the meeting's start) and also stops escalation. Tapping **ACK** or **Snooze 5m** on the push also clears that notification from the phone and marks it read — but it does **not** stop ntfy's insistent ring if you enabled that; see [Why not ntfy's insistent ring?](#why-not-ntfys-insistent-ring). Tapping **Join** on the *push* only opens the meeting — it does **not** ack (that action never reports back to MeetAlert); the desktop popup's Join button does both. |
 | **Dismiss**/**ACK**/**Join** on any of a meeting's alerts | That whole meeting occurrence is done: every remaining offset (including a not-yet-fired travel-lead or at-start alert) is suppressed, and any pending snooze for it is dropped. Snoozing, by contrast, only quiets that one alert until the snooze comes due. Answered on the Mac (Dismiss, Join or Snooze) within 30 s of an urgent push, MeetAlert also posts a silent `meetack <token>` (`meetsnooze <token>` for a snooze) to the topic, the same text the phone's buttons post, so a phone automation that rings on urgent pushes can stop on it. |
 | `escalationSeconds` after an unacked alert, repeating | The push resends at **urgent** priority (`rotating_light` tag, titled *Not acknowledged* and numbered *Alert n of N*) and the desktop popup switches to a pulsing **Not acknowledged — phone alerted** state — up to `escalationRepeats` times (**3** by default), and never past **15 minutes** after the meeting's start. If an alert itself first fires later than that (e.g. a very late offset), there's no escalation window left at all — just the one initial push. The travel-lead alert never escalates when a later alert follows it; that later alert does. |
 | Up to `lateAlertMinutes` after an offset's scheduled time | MeetAlert still fires that alert even if it only *saw* the event this late — covers sync lag between Google/Exchange and macOS's local calendar cache. |
