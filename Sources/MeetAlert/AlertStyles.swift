@@ -78,6 +78,9 @@ extension AlertContent {
                 HStack(spacing: 10) {
                     Image(systemName: state.escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol)
                         .font(.system(size: 15, weight: .semibold))
+                        // Escalation on Capsule lives in the content: the bell pulses (static under Reduce Motion).
+                        .opacity(pulsing ? 0.5 : 1)
+                        .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : nil, value: pulsing)
                     Text(remaining > 0 ? "IN" : "STARTED").font(.system(size: 11, weight: .semibold, design: .rounded)).tracking(0.9)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text(numbers.big).font(.system(size: 21, weight: .semibold, design: .rounded).monospacedDigit())
@@ -109,16 +112,8 @@ extension AlertContent {
         }
         .padding(.leading, 16).padding(.trailing, 10)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .background(surface(shape, edge: urgency.signal.opacity(0.5)))
+        .background(surface(shape, edge: Color.primary.opacity(0.12)))  // neutral hairline, never the signal hue
         .clipShape(shape)
-        .overlay {
-            // Escalation on Capsule: a 4 pt signal ring, pulsing (static under Reduce Motion).
-            if state.escalated {
-                shape.inset(by: -2).stroke(urgency.signal.opacity(0.45), lineWidth: 4)
-                    .opacity(pulsing ? 0.3 : 1)
-                    .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : nil, value: pulsing)
-            }
-        }
         .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
         .modifier(HoverOpen(state: state, hovering: $hovering, generation: $hoverGeneration, shape: shape))
         .animation(openAnimation, value: expanded)
