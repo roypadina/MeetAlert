@@ -86,12 +86,13 @@ extension AlertContent {
                     .fixedSize()
                 }
                 .foregroundStyle(urgency.signal)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken(urgency, numbers))
                 Text(meeting.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+                topButtons(urgency, expanded: expanded)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(spoken(urgency, numbers))
-            .overlay(alignment: .trailing) { if !expanded { collapsedButtons(urgency) } }
             .frame(height: 56)
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {
@@ -99,13 +100,14 @@ extension AlertContent {
                         stateRow(urgency)
                         metaRow
                     }
-                    actions(urgency, short: true)  // provider is in the meta row; the full label overflows
+                    .lineLimit(1)
+                    actions(urgency, skipPrimary: true)
                 }
                 .padding(.bottom, 12)
                 .transition(.opacity)
             }
         }
-        .padding(.leading, 16).padding(.trailing, expanded ? 16 : 8)
+        .padding(.leading, 16).padding(.trailing, 10)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .background(surface(shape, edge: urgency.signal.opacity(0.5)))
         .clipShape(shape)
@@ -124,18 +126,22 @@ extension AlertContent {
         .onChange(of: state.escalated, initial: true) { _, escalated in pulsing = escalated && !reduceMotion }
     }
 
-    /// Collapsed Capsule: the one filled action (Join, or Dismiss with nothing to join) plus every other
-    /// action behind "…". No shortcuts here: a key panel is always expanded and mounts the full row.
-    private func collapsedButtons(_ urgency: Urgency) -> some View {
+    /// Capsule top row, both states: the one filled action (Join, or Dismiss with nothing to join) stays
+    /// put when the pill opens, so the pointer never loses it; its shortcut only fires while key (= open),
+    /// and the open row skips it, so it is mounted once. "…" holds every other action while collapsed and
+    /// keeps its slot (hidden) when open, where the full row takes over.
+    private func topButtons(_ urgency: Urgency, expanded: Bool) -> some View {
         HStack(spacing: 6) {
             if let onJoin {
                 Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
                     .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true))
-                    .help("Join the meeting")
+                    .keyboardShortcut(.defaultAction)
+                    .help("Join the meeting (Return)")
             } else {
                 Button("Dismiss", action: onDismiss)
                     .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true))
-                    .help("Done with this meeting, no more alerts")
+                    .keyboardShortcut("d", modifiers: .command)
+                    .help("Done with this meeting, no more alerts (⌘D)")
             }
             Menu {
                 Button("Snooze 5 Minutes", action: onSnooze5)
@@ -154,7 +160,11 @@ extension AlertContent {
             .fixedSize()
             .accessibilityLabel("More Actions")
             .help("More actions")
+            .opacity(expanded ? 0 : 1)
+            .disabled(expanded)
+            .accessibilityHidden(expanded)
         }
+        .fixedSize()
     }
 
     // MARK: Island

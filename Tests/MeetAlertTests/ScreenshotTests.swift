@@ -33,11 +33,11 @@ final class ScreenshotTests: XCTestCase {
     /// → build/popup-styles/<style>-<state>-<c|x>-<light|dark>.png + index.html (gitignored).
     func testRenderStyles() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["RENDER_STYLES"] == "1", "dev-only")
-        XCTAssertEqual(ProcessInfo.processInfo.environment["MEETALERT_TEST"], "1", "refusing to touch the real config")
+        guard ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1" else { return XCTFail("refusing to touch the real config") }
         let dir = Self.repo.appendingPathComponent("build/popup-styles")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let states: [(name: String, offset: TimeInterval, escalated: Bool)] =
-            [("upcoming", 160, false), ("imminent", 40, false), ("started", -150, false), ("escalated", 160, true)]
+            [("upcoming", 160, false), ("imminent", 40, false), ("started", -150, false), ("escalated", 160, true), ("worst", 160, true)]
         var rows: [String] = []
         for style in Store.AlertStyle.allCases {
             for st in states {
@@ -48,9 +48,12 @@ final class ScreenshotTests: XCTestCase {
                     for dark in [false, true] {
                         let start = Date().addingTimeInterval(st.offset)
                         let state = PanelState(); state.escalated = st.escalated
-                        let meeting = Store.Meeting(key: "d", title: "Design review", start: start, end: start.addingTimeInterval(1800),
-                                                    hasPhysicalLocation: false, joinURL: URL(string: "https://meet.google.com/abc-defg-hij"),
-                                                    seriesId: "series", calendarTitle: "Work", calendarColor: .systemBlue)
+                        // "worst": long title + calendar, Teams link, a series, escalated.
+                        let worst = st.name == "worst"
+                        let meeting = Store.Meeting(key: "d", title: worst ? "Quarterly planning sync with the platform, design and partner integrations teams" : "Design review",
+                                                    start: start, end: start.addingTimeInterval(1800), hasPhysicalLocation: false,
+                                                    joinURL: URL(string: worst ? "https://teams.microsoft.com/l/meetup-join/abc" : "https://meet.google.com/abc-defg-hij"),
+                                                    seriesId: "series", calendarTitle: worst ? "Engineering leadership (shared)" : "Work", calendarColor: .systemBlue)
                         let view = AlertContent(meeting: meeting, state: state, style: style, forceExpanded: form == "x",
                                                 onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
                         let name = "\(style.rawValue)-\(st.name)-\(form)-\(dark ? "dark" : "light")"

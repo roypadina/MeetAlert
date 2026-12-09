@@ -372,9 +372,10 @@ struct AlertContent: View {
         .foregroundStyle(.secondary)
     }
 
-    func actions(_ urgency: Urgency, plain: Bool = false, short: Bool = false) -> some View {
+    /// `skipPrimary`: Capsule keeps its filled button (Join, or Dismiss) in the top row instead.
+    func actions(_ urgency: Urgency, plain: Bool = false, short: Bool = false, skipPrimary: Bool = false) -> some View {
         HStack(spacing: 8) {
-            if let onJoin, let url = meeting.joinURL {
+            if let onJoin, let url = meeting.joinURL, !skipPrimary {
                 Button {
                     onJoin()
                 } label: {
@@ -388,6 +389,7 @@ struct AlertContent: View {
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
                 .keyboardShortcut("5", modifiers: [])
                 .help("Snooze 5 minutes (5 or Esc)")
+            if !(skipPrimary && onJoin == nil) {
             Button("Dismiss", action: onDismiss)
                 // Exactly one filled button: Dismiss takes it when there is nothing to join.
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: onJoin == nil, plain: plain))
@@ -395,6 +397,7 @@ struct AlertContent: View {
                 // clicked card is key, so a bare letter would let ordinary typing kill the alert.
                 .keyboardShortcut("d", modifiers: .command)
                 .help("Done with this meeting, no more alerts (⌘D)")
+            }
             Button(meeting.seriesId != nil ? "Ignore Series" : "Ignore", action: onIgnore)
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
                 // ⌘⇧I, same reasoning as Dismiss and then some: ignoring is final AND wide-reaching.
