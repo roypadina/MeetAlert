@@ -43,6 +43,11 @@ final class Store {
         case full, timeOnly, minimal
     }
 
+    /// How the desktop alert panel looks. Classic is the original card and the default.
+    enum AlertStyle: String, Codable, CaseIterable {
+        case classic, hairline, capsule, island
+    }
+
     struct Config: Codable, Equatable {
         var alertMinutesBefore: [Int] = [3, 0]  // positive = before start, 0 = at start, negative = after start
         var lateAlertMinutes = 10  // fire a missed alert up to this long past its scheduled time (covers Google→macOS sync lag)
@@ -62,6 +67,7 @@ final class Store {
         var calendarColors: [String: String] = [:]  // calendarIdentifier → "#RRGGBB"; missing = the calendar's own colour
         var menuBarModeBuiltIn: MenuBarMode = .full  // only the built-in display active
         var menuBarModeExternal: MenuBarMode = .full  // any external display connected (incl. clamshell)
+        var alertStyle: AlertStyle = .classic
         // Secrets: Keychain only, deliberately not in CodingKeys (never written to config.json).
         var ntfyToken = ""  // optional Bearer token for a protected server
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
@@ -69,7 +75,7 @@ final class Store {
         private enum CodingKeys: String, CodingKey {
             case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, travelLeadMinutes,
                  agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
-                 menuBarModeBuiltIn, menuBarModeExternal
+                 menuBarModeBuiltIn, menuBarModeExternal, alertStyle
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
         }
 
@@ -105,6 +111,7 @@ final class Store {
             calendarColors = try c.decodeIfPresent([String: String].self, forKey: .calendarColors) ?? [:]
             menuBarModeBuiltIn = (try c.decodeIfPresent(String.self, forKey: .menuBarModeBuiltIn)).flatMap(MenuBarMode.init(rawValue:)) ?? .full
             menuBarModeExternal = (try c.decodeIfPresent(String.self, forKey: .menuBarModeExternal)).flatMap(MenuBarMode.init(rawValue:)) ?? .full
+            alertStyle = (try c.decodeIfPresent(String.self, forKey: .alertStyle)).flatMap(AlertStyle.init(rawValue:)) ?? .classic
         }
 
         static func normalizedAutoDismissMinutes(_ minutes: Int) -> Int { min(1440, max(1, minutes)) }
@@ -150,6 +157,7 @@ final class Store {
             try c.encode(calendarColors, forKey: .calendarColors)
             try c.encode(menuBarModeBuiltIn, forKey: .menuBarModeBuiltIn)
             try c.encode(menuBarModeExternal, forKey: .menuBarModeExternal)
+            try c.encode(alertStyle, forKey: .alertStyle)
         }
     }
 
@@ -794,7 +802,7 @@ final class Store {
     private func showPanel(_ m: Meeting, alertKey: String, token: String?) {
         guard preparePanel(m, alertKey: alertKey, resumingSnooze: token == nil) else { return }
         if let presentPanelForTesting { return presentPanelForTesting(alertKey) }
-        AlertPanel.show(m, alertKey: alertKey,
+        AlertPanel.show(m, alertKey: alertKey, style: config.alertStyle,
             onAck: { [weak self] in self?.ack(alertKey) },
             onSnooze: { [weak self] minutes in self?.snooze(m, alertKey: alertKey, minutes: minutes) },
             onSnoozeStart: { [weak self] in self?.snoozeUntilStart(m, alertKey: alertKey) },

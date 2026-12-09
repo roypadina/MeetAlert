@@ -30,6 +30,60 @@ struct MenuBarTab: View {
     }
 }
 
+// MARK: - Alert Style
+
+struct AlertStyleTab: View {
+    @Bindable var store: Store
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Style", selection: $store.config.alertStyle) {
+                    ForEach(Store.AlertStyle.allCases, id: \.self) { style in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(Self.name(style))
+                            Text(Self.subtitle(style)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                        .tag(style)
+                    }
+                }
+                .pickerStyle(.radioGroup)
+            } footer: {
+                Text("Capsule and Island open when you point at or click them, in the last minute before the meeting, and when an alert goes unanswered. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
+            }
+            Section {
+                LabeledContent("Try the selected style with a sample meeting") {
+                    Button("Show Preview Alert") { AlertPanel.showPreview(style: store.config.alertStyle) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        // Re-show an open preview in the new style, silently.
+        .onChange(of: store.config.alertStyle) { _, style in
+            if AlertPanel.isPreviewShowing { AlertPanel.showPreview(style: style, sound: false) }
+        }
+    }
+
+    private static func name(_ style: Store.AlertStyle) -> String {
+        switch style {
+        case .classic: "Classic"
+        case .hairline: "Hairline"
+        case .capsule: "Capsule"
+        case .island: "Island"
+        }
+    }
+
+    private static func subtitle(_ style: Store.AlertStyle) -> String {
+        switch style {
+        case .classic: "Large card with a colour bar."
+        case .hairline: "Flat card with thin numerals and text buttons."
+        case .capsule: "One-line pill that opens to the full card."
+        case .island: "Dark tab under the menu bar that opens to the full card."
+        }
+    }
+}
+
 // MARK: - Alerts
 
 struct AlertsTab: View {

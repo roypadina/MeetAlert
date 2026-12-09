@@ -52,6 +52,19 @@ final class ConfigLoadingTests: XCTestCase {
         XCTAssertTrue(try JSONDecoder().decode(Store.Config.self, from: JSONEncoder().encode(config)).urgentAtDesk)
     }
 
+    func testAlertStyleDefaultsClassicAndRoundTrips() throws {
+        XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: Data("{}".utf8)).alertStyle, .classic)
+        XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: Data("{\"alertStyle\":\"bogus\"}".utf8)).alertStyle, .classic)
+        for style in Store.AlertStyle.allCases {
+            var config = Store.Config()
+            config.alertStyle = style
+            let data = try JSONEncoder().encode(config)
+            XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: data).alertStyle, style)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(json["alertStyle"] as? String, style.rawValue)
+        }
+    }
+
     func testAutoDismissNormalizesOutOfRangeAndUnknownConfigValues() throws {
         for (minutes, expected) in [(-10, 1), (0, 1), (5000, 1440)] {
             let data = Data("{\"autoDismiss\":\"unknown\",\"autoDismissMinutes\":\(minutes),\"lateAlertMinutes\":12}".utf8)

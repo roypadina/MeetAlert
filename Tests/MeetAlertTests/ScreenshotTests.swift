@@ -8,7 +8,8 @@ import XCTest
 /// MEETALERT_TEST=1 points Store at ~/.config/meetalert-test, never the real config.
 @MainActor
 final class ScreenshotTests: XCTestCase {
-    private func png<V: View>(_ view: V, size: CGSize, name: String, dark: Bool = false) throws {
+    @discardableResult
+    private func png<V: View>(_ view: V, size: CGSize, name: String, dark: Bool = false, dir: URL? = nil) throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: view.padding(0))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: true)
@@ -21,9 +22,66 @@ final class ScreenshotTests: XCTestCase {
                                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         rep.size = size
         host.cacheDisplay(in: host.bounds, to: rep)
-        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("docs/screenshots")
+        let dir = dir ?? Self.repo.appendingPathComponent("docs/screenshots")
         try rep.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("\(name).png"))
+        return rep
+    }
+
+    private static let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    /// Review renders of every alert style: `RENDER_STYLES=1 MEETALERT_TEST=1 swift test --filter ScreenshotTests`
+    /// → build/popup-styles/<style>-<state>-<c|x>-<light|dark>.png + index.html (gitignored).
+    func testRenderStyles() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["RENDER_STYLES"] == "1", "dev-only")
+        XCTAssertEqual(ProcessInfo.processInfo.environment["MEETALERT_TEST"], "1", "refusing to touch the real config")
+        let dir = Self.repo.appendingPathComponent("build/popup-styles")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let states: [(name: String, offset: TimeInterval, escalated: Bool)] =
+            [("upcoming", 160, false), ("imminent", 40, false), ("started", -150, false), ("escalated", 160, true)]
+        var rows: [String] = []
+        for style in Store.AlertStyle.allCases {
+            for st in states {
+                // Compact styles are only ever collapsed while upcoming and unanswered (see AlertContent.isExpanded).
+                let forms = style.collapsed != nil && st.name == "upcoming" ? ["c", "x"] : ["x"]
+                var cells: [String] = []
+                for form in forms {
+                    for dark in [false, true] {
+                        let start = Date().addingTimeInterval(st.offset)
+                        let state = PanelState(); state.escalated = st.escalated
+                        let meeting = Store.Meeting(key: "d", title: "Design review", start: start, end: start.addingTimeInterval(1800),
+                                                    hasPhysicalLocation: false, joinURL: URL(string: "https://meet.google.com/abc-defg-hij"),
+                                                    seriesId: "series", calendarTitle: "Work", calendarColor: .systemBlue)
+                        let view = AlertContent(meeting: meeting, state: state, style: style, forceExpanded: form == "x",
+                                                onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
+                        let name = "\(style.rawValue)-\(st.name)-\(form)-\(dark ? "dark" : "light")"
+                        let rep = try png(view, size: style.panelSize, name: name, dark: dark, dir: dir)
+                        if form == "c", let collapsed = style.collapsed {
+                            // Click-through guard: the area only the expanded shape covers must be fully transparent.
+                            let probe = style == .island ? NSPoint(x: style.inset + 10, y: style.panelSize.height - collapsed.height - 50)
+                                                         : NSPoint(x: style.panelSize.width / 2, y: style.panelSize.height - collapsed.height - 60)
+                            let alpha = rep.colorAt(x: Int(probe.x * 2), y: Int((style.panelSize.height - probe.y) * 2))?.alphaComponent ?? 1
+                            XCTAssertEqual(alpha, 0, "\(name): collapsed panel paints outside its shape, clicks there would not pass through")
+                        }
+                        cells.append("<figure class=\"\(dark ? "dark" : "light")\"><img src=\"\(name).png\" width=\"\(Int(style.panelSize.width))\"><figcaption>\(name)</figcaption></figure>")
+                    }
+                }
+                rows.append("<h3>\(style.rawValue) · \(st.name)</h3><div class=\"row\">\(cells.joined())</div>")
+            }
+        }
+        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 380), name: "settings-alert-style", dir: dir)
+        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 380), name: "settings-alert-style-dark", dark: true, dir: dir)
+        let html = """
+            <!doctype html><meta charset="utf-8"><title>MeetAlert alert styles</title>
+            <style>body{font:13px -apple-system,sans-serif;margin:24px;background:#f4f4f6}h3{margin:28px 0 8px}
+            .row{display:flex;flex-wrap:wrap;gap:16px}figure{margin:0;padding:16px;border-radius:10px}
+            .light{background:#dfe4ec}.dark{background:#1c1f26;color:#ccc}figcaption{margin-top:6px;font:11px ui-monospace,monospace}</style>
+            <h1>MeetAlert alert styles</h1><p>c = collapsed, x = expanded. Capsule/Island are collapsed only while upcoming and unanswered;
+            imminent, started and escalated alerts are always open. Material renders flat offscreen.</p>
+            \(rows.joined(separator: "\n"))
+            <h3>Settings → Alert Style</h3><div class="row"><figure class="light"><img src="settings-alert-style.png" width="520"></figure>
+            <figure class="dark"><img src="settings-alert-style-dark.png" width="520"></figure></div>
+            """
+        try html.write(to: dir.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
     }
 
     func testRender() throws {

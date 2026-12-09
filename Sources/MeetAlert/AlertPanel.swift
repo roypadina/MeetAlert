@@ -12,7 +12,46 @@ private final class KeyablePanel: NSPanel {
 /// Per-panel presentational state the view observes. `escalated` is flipped by Store's escalation
 /// loop (see `AlertPanel.escalated(key:)`); `isKey` drives the keyboard-hint row.
 @MainActor @Observable final class PanelState {
-    var escalated = false
+    var escalated = false { didSet { if escalated != oldValue { onPinnedChange() } } }
+    // Capsule/Island only: these keep a compact panel expanded, so they change its stack height.
+    var isKey = false { didSet { if isKey != oldValue { onPinnedChange() } } }
+    var lastMinute = false { didSet { if lastMinute != oldValue { onPinnedChange() } } }
+    @ObservationIgnored var style: Store.AlertStyle = .classic
+    @ObservationIgnored var onPinnedChange: () -> Void = {}
+    @ObservationIgnored var raise: () -> Void = {}  // hovered compact panel comes to the front of the stack
+    @ObservationIgnored var observers: [NSObjectProtocol] = []
+
+    /// Height the stack reserves: collapsed unless pinned open (hover-expansion overlaps the panel below).
+    var visualHeight: CGFloat {
+        guard let collapsed = style.collapsed, !(escalated || isKey || lastMinute) else { return style.expanded.height }
+        return collapsed.height
+    }
+}
+
+/// Per-style geometry. Capsule and Island keep a fixed, always-expanded panel frame plus a transparent
+/// inset for the SwiftUI shadow/glow; the shape animates inside it. The window server passes clicks
+/// through fully transparent pixels (spike 2026-12-09), so the empty area never blocks what is below.
+/// Never set `ignoresMouseEvents`: setting it, even to false, turns that per-pixel pass-through off.
+extension Store.AlertStyle {
+    var expanded: CGSize {
+        switch self {
+        case .classic: CGSize(width: 640, height: 168)
+        case .hairline: CGSize(width: 560, height: 152)
+        case .capsule: CGSize(width: 580, height: 140)
+        case .island: CGSize(width: 560, height: 148)
+        }
+    }
+
+    var collapsed: CGSize? {
+        switch self {
+        case .capsule: CGSize(width: 580, height: 56)
+        case .island: CGSize(width: 340, height: 40)
+        case .classic, .hairline: nil
+        }
+    }
+
+    var inset: CGFloat { collapsed == nil ? 0 : 28 }  // sides and bottom; the top edge stays put
+    var panelSize: CGSize { CGSize(width: expanded.width + 2 * inset, height: expanded.height + inset) }
 }
 
 /// Floating, non-activating panel that stays up until the user acts on it.
@@ -21,12 +60,24 @@ private final class KeyablePanel: NSPanel {
 enum AlertPanel {
     private static var active: [(key: String, panel: NSPanel, state: PanelState)] = []
     private static var waitingForScreen: Set<String> = []  // alertKeys whose show() retries until a display returns
-    private static let width: CGFloat = 640
-    private static let height: CGFloat = 168
     private static let gap: CGFloat = 10
     private static let margin: CGFloat = 12
+    private static let previewKey = "preview"
 
-    static func show(_ m: Store.Meeting, alertKey: String,
+    /// Settings → Alert Style: a fake meeting whose buttons only close it. Never goes through Store, so no
+    /// ntfy, escalation, showingAlerts or alertedKeys. Dismiss first: show() only re-fronts an existing key.
+    static func showPreview(style: Store.AlertStyle, sound: Bool = true) {
+        dismiss(key: previewKey)
+        let start = Date().addingTimeInterval(150)
+        let m = Store.Meeting(key: previewKey, title: "Design review", start: start, end: start.addingTimeInterval(1800),
+                              hasPhysicalLocation: false, joinURL: URL(string: "https://meet.google.com/abc-defg-hij"),
+                              seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
+        show(m, alertKey: previewKey, style: style, sound: sound, onAck: {}, onSnooze: { _ in }, onSnoozeStart: {}, onIgnore: {})
+    }
+
+    static var isPreviewShowing: Bool { active.contains { $0.key == previewKey } }
+
+    static func show(_ m: Store.Meeting, alertKey: String, style: Store.AlertStyle = .classic, sound: Bool = true,
                       onAck: @escaping () -> Void,
                       onSnooze: @escaping (Int) -> Void,
                       onSnoozeStart: @escaping () -> Void,
@@ -44,22 +95,34 @@ enum AlertPanel {
                 try? await Task.sleep(for: .seconds(30))
                 // Stopped meanwhile (ACK, snooze, a newer offset of this meeting): no stale popup.
                 guard waitingForScreen.remove(alertKey) != nil else { return }
-                show(m, alertKey: alertKey, onAck: onAck, onSnooze: onSnooze, onSnoozeStart: onSnoozeStart, onIgnore: onIgnore)
+                show(m, alertKey: alertKey, style: style, sound: sound, onAck: onAck, onSnooze: onSnooze, onSnoozeStart: onSnoozeStart, onIgnore: onIgnore)
             }
             return
         }
-        let panel = makePanel()
+        let panel = makePanel(style)
         let state = PanelState()
+        state.style = style  // shortcut: an open panel keeps the style it opened with; a Settings change applies to the next alert
+        if style.collapsed != nil {
+            state.lastMinute = m.start.timeIntervalSinceNow <= 60
+            state.onPinnedChange = { reflow() }
+            state.raise = { [weak panel] in panel?.orderFrontRegardless() }
+            state.observers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: panel, queue: .main) { [weak state] note in
+                    MainActor.assumeIsolated { state?.isKey = note.name == NSWindow.didBecomeKeyNotification }
+                }
+            }
+        }
         func closeThen(_ action: @escaping () -> Void) {
             dismiss(panel)
             action()
         }
 
-        let onJoin: (() -> Void)? = m.joinURL.map { url in { closeThen { NSWorkspace.shared.open(url); onAck() } } }
+        let onJoin: (() -> Void)? = m.joinURL.map { url in { closeThen { if alertKey != previewKey { NSWorkspace.shared.open(url) }; onAck() } } }
 
         panel.contentView = NSHostingView(rootView: AlertContent(
             meeting: m,
             state: state,
+            style: style,
             onJoin: onJoin,
             onSnooze1: { closeThen { onSnooze(1) } },
             onSnooze5: { closeThen { onSnooze(5) } },
@@ -67,7 +130,7 @@ enum AlertPanel {
             onIgnore: { closeThen(onIgnore) },
             onDismiss: { closeThen(onAck) }
         ))
-        let final = frame(forIndex: active.count, screen: screen)
+        let final = frames(for: active.map(\.state) + [state], screen: screen).last!
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.alphaValue = 0
         panel.setFrame(reduce ? final : final.offsetBy(dx: 0, dy: 14), display: false)
@@ -85,7 +148,7 @@ enum AlertPanel {
         AccessibilityNotification.Announcement("Meeting alert: \(m.title), \(when)").post()
 
         // Rising fanfare for an alert that is already late, the familiar Funk for one still ahead.
-        NSSound(named: m.start <= Date() ? "Hero" : "Funk")?.play()
+        if sound { NSSound(named: m.start <= Date() ? "Hero" : "Funk")?.play() }
     }
 
     /// Closes the panel for `key` if one is open — e.g. an ACK or snooze that arrived via the phone
@@ -104,9 +167,9 @@ enum AlertPanel {
         NSSound(named: "Sosumi")?.play()
     }
 
-    private static func makePanel() -> NSPanel {
+    private static func makePanel(_ style: Store.AlertStyle) -> NSPanel {
         let panel = KeyablePanel(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            contentRect: NSRect(origin: .zero, size: style.panelSize),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
@@ -114,7 +177,7 @@ enum AlertPanel {
         panel.isReleasedWhenClosed = false  // Swift owns it via `active`; avoid AppKit double-release on close()
         panel.isFloatingPanel = true
         panel.level = .screenSaver
-        panel.hasShadow = true
+        panel.hasShadow = style.inset == 0  // compact styles draw their own shadow inside the transparent inset
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hidesOnDeactivate = false
@@ -129,6 +192,7 @@ enum AlertPanel {
 
     private static func remove(at idx: Int) {
         let panel = active[idx].panel
+        active[idx].state.observers.forEach(NotificationCenter.default.removeObserver)
         active.remove(at: idx)
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.15
@@ -151,8 +215,8 @@ enum AlertPanel {
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = reduce ? 0 : 0.2
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            for (i, entry) in active.enumerated() {
-                entry.panel.animator().setFrame(frame(forIndex: i, screen: screen), display: true)
+            for (entry, rect) in zip(active, frames(for: active.map(\.state), screen: screen)) {
+                entry.panel.animator().setFrame(rect, display: true)
             }
         }
     }
@@ -162,20 +226,37 @@ enum AlertPanel {
         return NSScreen.screens.first { $0.frame.contains(location) } ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    /// Clamps to the last fully-visible slot on this screen — beyond that, extra panels overlap the
-    /// last slot instead of computing a Y coordinate below the screen's bottom edge.
-    private static func frame(forIndex index: Int, screen: NSScreen) -> NSRect {
-        let maxSlots = max(1, Int((screen.visibleFrame.height - margin) / (height + gap)))
-        let clampedIndex = min(index, maxSlots - 1)
-        let x = screen.visibleFrame.midX - width / 2
-        let y = screen.visibleFrame.maxY - margin - CGFloat(clampedIndex + 1) * (height + gap) + gap
-        return NSRect(x: x, y: y, width: width, height: height)
+    /// Top-down stack, each panel `gap` below the visible height of the one above. An Island hugs the
+    /// menu bar (and notch) only when it is first.
+    private static func frames(for states: [PanelState], screen: NSScreen) -> [NSRect] {
+        guard let first = states.first else { return [] }
+        let top = first.style == .island
+            ? min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
+            : screen.visibleFrame.maxY - margin
+        let offsets = stackOffsets(states.map(\.visualHeight), gap: gap, room: top - screen.visibleFrame.minY)
+        return zip(states, offsets).map { state, offset in
+            let size = state.style.panelSize
+            return NSRect(x: screen.visibleFrame.midX - size.width / 2, y: top - offset - size.height,
+                          width: size.width, height: size.height)
+        }
+    }
+
+    /// Distance from the stack top for each panel. Clamps to the last fully-visible slot — beyond that,
+    /// extra panels overlap the last slot instead of computing a Y coordinate below the screen's bottom edge.
+    static func stackOffsets(_ heights: [CGFloat], gap: CGFloat, room: CGFloat) -> [CGFloat] {
+        var next: CGFloat = 0
+        var lastFit: CGFloat = 0
+        return heights.map { height in
+            if next == 0 || next + height + gap <= room { lastFit = next }
+            next += height + gap
+            return lastFit
+        }
     }
 }
 
 /// How close the meeting is — drives hue, icon, state word and the numeral's unit together, so
 /// urgency is never carried by colour alone.
-private enum Urgency {
+enum Urgency {
     case upcoming, imminent, started
 
     var signal: Color {
@@ -200,6 +281,8 @@ private enum Urgency {
 struct AlertContent: View {
     let meeting: Store.Meeting
     let state: PanelState
+    var style: Store.AlertStyle = .classic
+    var forceExpanded = false  // review renders only: draw Capsule/Island open without hover or focus
     let onJoin: (() -> Void)?
     let onSnooze1: () -> Void
     let onSnooze5: () -> Void
@@ -207,18 +290,28 @@ struct AlertContent: View {
     let onIgnore: () -> Void
     let onDismiss: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
-    @State private var pulsing = false
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.colorSchemeContrast) var contrast
+    @Environment(\.colorScheme) var scheme
+    @Environment(\.accessibilityReduceTransparency) var reduceTransparency
+    @Environment(\.self) var environment  // Island resolves its hue as dark
+    @State var pulsing = false
+    @State var hovering = false
+    @State var hoverGeneration = 0
 
     var body: some View {
         // ponytail: one tick a second regardless of distance — a single panel, negligible cost.
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let remaining = meeting.start.timeIntervalSince(ctx.date)
-            card(urgency: remaining > 60 ? .upcoming : remaining > 0 ? .imminent : .started, remaining: remaining)
+            let urgency: Urgency = remaining > 60 ? .upcoming : remaining > 0 ? .imminent : .started
+            switch style {
+            case .classic: card(urgency: urgency, remaining: remaining)
+            case .hairline: hairlineCard(urgency, remaining)
+            case .capsule: capsuleCard(urgency, remaining)
+            case .island: islandCard(urgency, remaining)
+            }
         }
-        .frame(width: 640, height: 168)
+        .frame(width: style.panelSize.width, height: style.panelSize.height, alignment: .top)
     }
 
     private func card(urgency: Urgency, remaining: TimeInterval) -> some View {
@@ -250,7 +343,7 @@ struct AlertContent: View {
         .background(background(urgency))
     }
 
-    private func stateRow(_ urgency: Urgency) -> some View {
+    func stateRow(_ urgency: Urgency) -> some View {
         HStack(spacing: 5) {
             Image(systemName: state.escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol)
                 .font(.system(size: 12, weight: .semibold))
@@ -260,7 +353,7 @@ struct AlertContent: View {
         .foregroundStyle(urgency.signal)
     }
 
-    private var metaRow: some View {
+    var metaRow: some View {
         HStack(spacing: 14) {
             Text("\(meeting.start.formatted(date: .omitted, time: .shortened))–\(meeting.end.formatted(date: .omitted, time: .shortened))")
             if let color = meeting.calendarColor, !meeting.calendarTitle.isEmpty {
@@ -279,31 +372,31 @@ struct AlertContent: View {
         .foregroundStyle(.secondary)
     }
 
-    private func actions(_ urgency: Urgency) -> some View {
+    func actions(_ urgency: Urgency, plain: Bool = false, short: Bool = false) -> some View {
         HStack(spacing: 8) {
             if let onJoin, let url = meeting.joinURL {
                 Button {
                     onJoin()
                 } label: {
-                    Label("Join \(Ntfy.provider(for: url))", systemImage: "video.fill")
+                    Label(short ? "Join" : "Join \(Ntfy.provider(for: url))", systemImage: "video.fill")
                 }
-                .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true))
+                .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: plain))
                 .keyboardShortcut(.defaultAction)
                 .help("Join the meeting (Return)")
             }
             Button("Snooze 5 Min", action: onSnooze5)
-                .buttonStyle(SignalButtonStyle(signal: urgency.signal))
+                .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
                 .keyboardShortcut("5", modifiers: [])
                 .help("Snooze 5 minutes (5 or Esc)")
             Button("Dismiss", action: onDismiss)
                 // Exactly one filled button: Dismiss takes it when there is nothing to join.
-                .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: onJoin == nil))
+                .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: onJoin == nil, plain: plain))
                 // ⌘D, never a bare "d" or Return: dismiss is FINAL (it acks the occurrence), and a
                 // clicked card is key, so a bare letter would let ordinary typing kill the alert.
                 .keyboardShortcut("d", modifiers: .command)
                 .help("Done with this meeting, no more alerts (⌘D)")
             Button(meeting.seriesId != nil ? "Ignore Series" : "Ignore", action: onIgnore)
-                .buttonStyle(SignalButtonStyle(signal: urgency.signal))
+                .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
                 // ⌘⇧I, same reasoning as Dismiss and then some: ignoring is final AND wide-reaching.
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .help("Never alert for this again (⌘⇧I)")
@@ -319,7 +412,7 @@ struct AlertContent: View {
                 }
             }
             .menuStyle(.button)
-            .buttonStyle(SignalButtonStyle(signal: urgency.signal))
+            .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
             .fixedSize()
             // esc means "go away, come back" — never a silent final dismissal.
             Button("", action: onSnooze5).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0)
@@ -358,7 +451,7 @@ struct AlertContent: View {
         }
     }
 
-    private func countdown(_ remaining: TimeInterval) -> (big: String, unit: String) {
+    func countdown(_ remaining: TimeInterval) -> (big: String, unit: String) {
         if remaining > 60 { return ("\(Int(ceil(remaining / 60)))", "min") }
         if remaining > 0 { return ("\(Int(ceil(remaining)))", "sec") }
         let late = -remaining
@@ -370,12 +463,42 @@ struct AlertContent: View {
 /// with the urgency hue (exactly one per panel); the rest are quiet outlines in the same hue.
 /// Custom on purpose: this app is never active and the panel is not key until clicked, so system
 /// `.borderedProminent` buttons would render in their gray inactive look and lose the signal hue.
-private struct SignalButtonStyle: ButtonStyle {
+struct SignalButtonStyle: ButtonStyle {
     var signal: Color
     var prominent = false
+    var plain = false  // Hairline: flat text buttons, the prominent one a filled rounded rectangle
 
-    func makeBody(configuration: Configuration) -> some View {
-        SignalButtonBody(cfg: configuration, signal: signal, prominent: prominent)
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if plain {
+            PlainButtonBody(cfg: configuration, signal: signal, prominent: prominent)
+        } else {
+            SignalButtonBody(cfg: configuration, signal: signal, prominent: prominent)
+        }
+    }
+
+    private struct PlainButtonBody: View {
+        let cfg: Configuration
+        let signal: Color
+        let prominent: Bool
+        @State private var hover = false
+        @Environment(\.colorSchemeContrast) private var contrast
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+            cfg.label
+                .font(.system(size: 13, weight: prominent ? .semibold : .medium))
+                .padding(.horizontal, prominent ? 12 : 8)
+                .frame(height: 28)
+                .foregroundStyle(prominent ? AnyShapeStyle(Theme.onSignal) : AnyShapeStyle(.primary))
+                .background(shape.fill(prominent ? AnyShapeStyle(signal) : AnyShapeStyle(Color.primary.opacity(hover ? 0.08 : 0))))
+                // Text-only buttons get an edge under Increase Contrast so they still read as buttons.
+                .overlay(shape.strokeBorder(contrast == .increased && !prominent ? Color.primary : .clear, lineWidth: 1.5))
+                .opacity(prominent && hover ? 0.92 : 1)
+                .scaleEffect(cfg.isPressed ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.12), value: hover)
+                .contentShape(shape)
+                .onHover { hover = $0 }
+        }
     }
 
     private struct SignalButtonBody: View {

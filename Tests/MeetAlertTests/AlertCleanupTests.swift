@@ -436,4 +436,12 @@ final class AlertCleanupTests: XCTestCase {
         }
     }
 
+    func testStackOffsetsUseEachPanelsHeightAndClampToTheLastSlot() {
+        // Classic: same slots as the old fixed-height formula (168 + 10 gap), clamped once full.
+        XCTAssertEqual(AlertPanel.stackOffsets([168, 168, 168, 168], gap: 10, room: 560), [0, 178, 356, 356])
+        // Mixed heights: a collapsed Capsule (56) reserves only its visible height.
+        XCTAssertEqual(AlertPanel.stackOffsets([56, 140, 40], gap: 10, room: 1000), [0, 66, 216])
+        // Not even the first fits: it still sits at the top.
+        XCTAssertEqual(AlertPanel.stackOffsets([168, 168], gap: 10, room: 100), [0, 0])
+    }
 }
