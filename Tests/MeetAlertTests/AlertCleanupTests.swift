@@ -52,6 +52,16 @@ final class AlertCleanupTests: XCTestCase {
         }
     }
 
+    func testAckForgetsTheUrgentPushEitherWay() throws {
+        let m = meeting("rang"), other = meeting("other")
+        try withStore { store, _ in
+            store.lastUrgentPush = [m.key: Date(), other.key: Date()]
+            store.ack("\(m.key)@3", onMac: false)
+            XCTAssertNil(store.lastUrgentPush[m.key])
+            XCTAssertNotNil(store.lastUrgentPush[other.key])
+        }
+    }
+
     func testDismissClearsAllOffsetsButPreservesOtherOccurrences() throws {
         let m = meeting("series", series: "series")
         let next = meeting("series", start: m.start.addingTimeInterval(3600), series: "series")

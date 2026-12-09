@@ -214,6 +214,7 @@ final class Store {
     private var persisted = Persisted()
     private var testMeetings: [Meeting] = []
     private var escalationTasks: [String: Task<Void, Never>] = [:]
+    var lastUrgentPush: [String: Date] = [:]  // meeting key → last urgent push that went out
     @ObservationIgnored private var lastWake = Date.distantPast  // the Ko-fi card waits 5 min after a wake
     private var timer: Timer?
     private var accessResolved = false  // true once requestFullAccessToEvents has completed (either way)
@@ -395,7 +396,7 @@ final class Store {
         // Missed meeting (closed unanswered): no Ko-fi card right after it; a later meeting's chance stays.
         if showingAlerts.contains(where: { $0.meeting.key == meeting.key }),
            let after = supportPromptAfter, after <= meeting.end.addingTimeInterval(2 * 60) { supportPromptAfter = nil }
-        if hasPending || hasFired { ack(dismissed) }
+        if hasPending || hasFired { ack(dismissed, onMac: false) }
         return true
     }
 
@@ -745,10 +746,10 @@ final class Store {
                 guard !Task.isCancelled else { return }
                 switch outcome {
                 case .acked:
-                    await MainActor.run { self.ack(alertKey) }
+                    await MainActor.run { self.ack(alertKey, onMac: false) }
                     return
                 case .snoozed:
-                    await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5) }
+                    await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5, onMac: false) }
                     return
                 case .timedOut:
                     guard Date() < expiry, quietUntil == nil else { return }
@@ -756,6 +757,7 @@ final class Store {
                                                 attempt: attempt + 1, of: maxUrgent)
                     await MainActor.run {
                         self.lastPushFailed = !ok
+                        if ok, !self.persisted.alertedKeys.contains("\(m.key)@dismissed") { self.lastUrgentPush[m.key] = Date() }
                         AlertPanel.escalated(key: alertKey)  // desktop panel says "phone alerted" too
                     }
                     if testMode { await MainActor.run { self.emit("escalated \(token)") } }
@@ -764,9 +766,12 @@ final class Store {
         }
         // Away → skip the grace window nobody at the desk will use; go out urgent immediately (still with the ACK action).
         Task {
-            let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode,
-                                      priority: (away || cfg.urgentAtDesk) && quietUntil == nil ? "urgent" : "high")
-            await MainActor.run { self.lastPushFailed = !ok }
+            let urgent = (away || cfg.urgentAtDesk) && quietUntil == nil
+            let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode, priority: urgent ? "urgent" : "high")
+            await MainActor.run {
+                self.lastPushFailed = !ok
+                if ok, urgent, !self.persisted.alertedKeys.contains("\(m.key)@dismissed") { self.lastUrgentPush[m.key] = Date() }
+            }
         }
     }
 
@@ -829,15 +834,29 @@ final class Store {
 
     /// Dismiss/ACK (desktop button, phone ACK, or Join) = done with this meeting occurrence:
     /// every remaining offset is suppressed and pending snoozes for it are dropped.
-    func ack(_ key: String) {
+    /// onMac: answered at the Mac (panel, menu, Join, URL). If an urgent push went out moments ago the
+    /// phone may still be ringing, so tell it too (see Ntfy.macAck). Phone ACKs and auto-dismiss pass false.
+    func ack(_ key: String, onMac: Bool = true) {
         guard let at = key.lastIndex(of: "@") else { return stopAlert(key) }
         let meetingKey = String(key[..<at])
+        if onMac { quietPhone(meetingKey, body: "meetack \(Self.hashToken(key))") }
+        lastUrgentPush[meetingKey] = nil
         stopAlerts(for: meetingKey)
         persisted.alertedKeys.insert("\(meetingKey)@dismissed")
         saveState()
     }
 
-    func snooze(_ m: Meeting, alertKey: String, minutes: Int) {
+    /// Answered on the Mac moments after an urgent push: the phone may still be ringing. Post the body the
+    /// phone's own ACK/Snooze tap posts, so a ring automation keyed on it stops (see Ntfy.macAck).
+    /// Snooze sends meetsnooze, never meetack: a later offset's listener looks back 30 s for ACKs.
+    private func quietPhone(_ meetingKey: String, body: String) {
+        guard let sent = lastUrgentPush.removeValue(forKey: meetingKey), Date().timeIntervalSince(sent) < 30 else { return }
+        let cfg = config
+        Task { await Ntfy.macAck(body: body, cfg: cfg) }
+    }
+
+    func snooze(_ m: Meeting, alertKey: String, minutes: Int, onMac: Bool = true) {
+        if onMac { quietPhone(m.key, body: "meetsnooze \(Self.hashToken(alertKey))") }
         stopAlert(alertKey)
         let now = Date()
         let requested = now.addingTimeInterval(Double(minutes * 60))
@@ -846,6 +865,7 @@ final class Store {
     }
 
     func snoozeUntilStart(_ m: Meeting, alertKey: String) {
+        quietPhone(m.key, body: "meetsnooze \(Self.hashToken(alertKey))")
         stopAlert(alertKey)
         guard m.start > Date() else { return }  // already started — "until start" would be the past; stopping is enough
         persisted.snoozedUntil[alertKey] = m.start

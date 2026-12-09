@@ -11,6 +11,15 @@ final class NtfyTests: XCTestCase {
         return c
     }
 
+    func testMacAckMatchesThePhoneAckEcho() {
+        let p = Ntfy.macAckPayload(body: "meetack abc123", cfg: cfg())
+        XCTAssertEqual(p.message, "meetack abc123")  // the phone's Tasker ring stop matches this body
+        XCTAssertEqual(p.priority, 1)
+        XCTAssertEqual(p.tags, ["meetalert", "wastebasket"])
+        XCTAssertNil(p.actions)
+        XCTAssertEqual(Ntfy.ackOutcome(in: Data(#"{"message":"meetack abc123"}"#.utf8), tokens: ["abc123"]), .acked)
+    }
+
     func testAuthOnlyToSameOrigin() {
         let c = cfg(token: "tk_abc")
         XCTAssertEqual(Ntfy.authHeaders(for: URL(string: "https://ntfy.example.com/t/json")!, cfg: c)["Authorization"], "Bearer tk_abc")
