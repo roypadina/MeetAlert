@@ -1,12 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// The three alert looks (Settings › Alert Style, one per AlertState). Same Theme colours, actions and
-/// shortcuts in each; only the shape and type change. Capsule and Island collapse to a compact form and open
+/// The three alert looks (Settings › Alert Style, one per AlertState). Same Theme colours and actions
+/// in each; only the shape and type change. Capsule and Island collapse to a compact form and open
 /// on hover, on click (key), in the last minute, after the start and when escalated, so hover is never the only way in.
 extension AlertContent {
-    /// Pinned-open rule for the compact styles. Shortcuts only fire while key, and key always expands,
-    /// so every `.keyboardShortcut` button is mounted whenever it can fire.
+    /// Pinned-open rule for the compact styles: a click (key) keeps the panel open until focus goes.
     func isExpanded(_ remaining: TimeInterval) -> Bool {
         forceExpanded || hovering || state.isKey || state.escalated || remaining <= 60
     }
@@ -122,21 +121,18 @@ extension AlertContent {
     }
 
     /// Capsule top row, both states: the one filled action (Join, or Dismiss with nothing to join) stays
-    /// put when the pill opens, so the pointer never loses it; its shortcut only fires while key (= open),
-    /// and the open row skips it, so it is mounted once. "…" holds every other action while collapsed and
+    /// put when the pill opens, so the pointer never loses it; the open row skips it, so it is mounted once. "…" holds every other action while collapsed and
     /// keeps its slot (hidden) when open, where the full row takes over.
     private func topButtons(_ urgency: Urgency, expanded: Bool) -> some View {
         HStack(spacing: 6) {
             if let onJoin {
                 Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
                     .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true))
-                    .keyboardShortcut(.defaultAction)
-                    .help("Join the meeting (Return)")
+                    .help("Join the meeting")
             } else {
                 Button("Dismiss", action: onDismiss)
                     .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true))
-                    .keyboardShortcut("d", modifiers: .command)
-                    .help("Done with this meeting, no more alerts (⌘D)")
+                    .help("Done with this meeting, no more alerts")
             }
             Menu {
                 Button("Snooze 5 Minutes", action: onSnooze5)
@@ -182,6 +178,11 @@ extension AlertContent {
                     .font(.system(size: 14, weight: .semibold))
                 Text(state.escalated ? "Not acknowledged — phone alerted" : urgency.word)
                     .font(.system(size: 13, weight: .semibold))
+                    .fixedSize()
+                if !expanded {  // open, the title has its own line below
+                    Text(meeting.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        .foregroundStyle(.white)
+                }
                 Spacer(minLength: 8)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(numbers.big).font(.system(size: 18, weight: .semibold, design: .rounded).monospacedDigit())

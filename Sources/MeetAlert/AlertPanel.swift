@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// A borderless nonactivating NSPanel can never become key by default, which silently kills the
-/// Return-key shortcut on its Dismiss button. Overriding canBecomeKey fixes that WITHOUT calling
-/// makeKey/makeKeyAndOrderFront ourselves — no focus stealing, no activating the app. Return only
-/// starts working once the user has already clicked into the panel.
+/// A borderless nonactivating NSPanel can never become key by default. Overriding canBecomeKey lets a
+/// click make it key WITHOUT calling makeKey/makeKeyAndOrderFront ourselves — no focus stealing, no
+/// activating the app. Key keeps a compact panel open and holds a restyle. The alert has no keyboard
+/// shortcuts (Roy): the menu-bar menu's Current Alert items are the keyboard path.
 private final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
@@ -69,7 +69,7 @@ extension Store.AlertStyle {
     var collapsed: CGSize? {
         switch self {
         case .capsule: CGSize(width: 580, height: 56)
-        case .island: CGSize(width: 340, height: 40)
+        case .island: CGSize(width: 460, height: 40)  // wide enough for the title (Roy)
         case .hairline: nil
         }
     }
@@ -220,7 +220,7 @@ enum AlertPanel {
         return panel
     }
 
-    /// The alert moved to a state with another style: same panel (key state and shortcuts survive),
+    /// The alert moved to a state with another style: same panel (key state survives),
     /// new size and shadow at once, then the rest of the stack slides into place. No announcement.
     private static func restyle(_ panel: NSPanel, _ state: PanelState) {
         panel.hasShadow = state.style.inset == 0
@@ -404,44 +404,34 @@ struct AlertContent: View {
                     Label(short ? "Join" : "Join \(Ntfy.provider(for: url))", systemImage: "video.fill")
                 }
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: plain))
-                .keyboardShortcut(.defaultAction)
-                .help("Join the meeting (Return)")
+                .help("Join the meeting")
             }
             Button("Snooze 5 Min", action: onSnooze5)
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
-                .keyboardShortcut("5", modifiers: [])
-                .help("Snooze 5 minutes (5 or Esc)")
+                .help("Snooze 5 minutes")
             if !(skipPrimary && onJoin == nil) {
             Button("Dismiss", action: onDismiss)
                 // Exactly one filled button: Dismiss takes it when there is nothing to join.
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: onJoin == nil, plain: plain))
-                // ⌘D, never a bare "d" or Return: dismiss is FINAL (it acks the occurrence), and a
-                // clicked card is key, so a bare letter would let ordinary typing kill the alert.
-                .keyboardShortcut("d", modifiers: .command)
-                .help("Done with this meeting, no more alerts (⌘D)")
+                .help("Done with this meeting, no more alerts")
             }
             Button(meeting.seriesId != nil ? "Ignore Series" : "Ignore", action: onIgnore)
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
-                // ⌘⇧I, same reasoning as Dismiss and then some: ignoring is final AND wide-reaching.
-                .keyboardShortcut("i", modifiers: [.command, .shift])
-                .help("Never alert for this again (⌘⇧I)")
+                .help("Never alert for this again")
             Spacer(minLength: 0)
             Menu("More") {
                 if let onJoin {
-                    Button("Join Meeting", action: onJoin).keyboardShortcut("j", modifiers: [])
+                    Button("Join Meeting", action: onJoin)
                 }
-                Button("Snooze 1 Minute", action: onSnooze1).keyboardShortcut("1", modifiers: [])  // snooze is reversible
+                Button("Snooze 1 Minute", action: onSnooze1)
                 if meeting.start > Date() {
                     Button("Snooze Until Start (\(meeting.start.formatted(date: .omitted, time: .shortened)))",
-                           action: onSnoozeStart).keyboardShortcut("t", modifiers: [])
+                           action: onSnoozeStart)
                 }
             }
             .menuStyle(.button)
             .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
             .fixedSize()
-            // esc means "go away, come back" — never a silent final dismissal.
-            Button("", action: onSnooze5).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0)
-                .accessibilityHidden(true)
         }
     }
 

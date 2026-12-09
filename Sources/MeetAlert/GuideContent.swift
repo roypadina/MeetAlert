@@ -74,7 +74,8 @@ struct GuidePicture: View {
     var body: some View {
         Group {
             switch art {
-            case .alert: Self.alert(.upcoming, scale: 0.86)
+            case .alert:  // the default Island: as it first appears, then open
+                VStack(spacing: 14) { Self.alert(.upcoming, scale: 0.86, open: false); Self.alert(.upcoming, scale: 0.86) }
             case .ladder: ladder
             case .phone: phone
             case .menuBar: menuBar
@@ -86,9 +87,8 @@ struct GuidePicture: View {
     }
 
     /// A real alert panel in `alertState` with the default ladder, drawn open, transparent inset cropped, scaled down.
-    /// Stopped clock (fixed times) and disabled: no countdown, no style change, and its shortcuts (Return, Esc, ⌘D)
-    /// never fire inside the Guide window.
-    static func alert(_ alertState: Store.AlertState, scale: CGFloat) -> some View {
+    /// Stopped clock (fixed times) and disabled: no countdown, no style change, no clicks.
+    static func alert(_ alertState: Store.AlertState, scale: CGFloat, open: Bool = true) -> some View {
         let state = PanelState()
         state.started = alertState == .started
         state.escalated = alertState == .unanswered
@@ -97,8 +97,8 @@ struct GuidePicture: View {
         let meeting = Store.Meeting(key: "guide", title: "Design review", start: start, end: start.addingTimeInterval(1800),
                                     hasPhysicalLocation: false, joinURL: URL(string: "https://meet.google.com/abc-defg-hij"),
                                     seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
-        let size = state.style.expanded
-        return AlertContent(meeting: meeting, state: state, forceExpanded: true, fixedNow: now,
+        let size = open ? state.style.expanded : CGSize(width: state.style.expanded.width, height: state.style.collapsed?.height ?? 0)
+        return AlertContent(meeting: meeting, state: state, forceExpanded: open, fixedNow: now,
                             onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
             .disabled(true)
             .frame(width: size.width, height: size.height, alignment: .top)

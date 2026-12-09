@@ -60,7 +60,7 @@ brew install --cask roypadina/tap/meetalert
 - **Three alert styles, one per moment** — **Island**, **Capsule** and **Hairline**. By default an alert starts as a small Island at the top of the screen, opens as a Capsule when the meeting starts and becomes a Hairline if it goes unanswered. **Settings → Alert Style** picks the style for each of those moments, with Preview and Restore Defaults.
 - **Live countdown that changes colour as it gets close** — ticking minutes, then seconds, then how late you are, in cyan → amber → coral, plus a pulsing bell or glow once escalation has pinged your phone. State is always spelled out in words and icons too, never colour alone.
 - **A colour per calendar** — each alert shows its calendar's name and colour dot, starting from the colour macOS already uses in Calendar.app and overridable per calendar in Settings → Calendars.
-- **Keyboard shortcuts on the popup** — click the alert once (this never steals focus from the app you're typing in), then `↩`/`J` join · `5` snooze 5m · `1` snooze 1m · `T` until start · `esc` snooze. The two final actions need a modifier on purpose, so ordinary typing can never kill an alert: `⌘D` dismiss, `⌘⇧I` ignore.
+- **Never grabs your keyboard** — the popup has no keyboard shortcuts and never steals focus from the app you're typing in, so typing can't act on an alert by accident. For the keyboard, the menu bar menu's **Current Alert** section has Join, Snooze 5 Minutes and Dismiss.
 - **One-tap Join** — a prominent Join button (and a matching push action) opens the Zoom/Meet/Teams/Webex/Whereby link straight from the alert, and every upcoming meeting with a link is joinable from the menu bar too.
 - **Phone push via [ntfy](https://ntfy.sh)** at the same moment, with tappable **ACK**, **Join**, and **Snooze 5m** actions.
 - **Away-aware escalation** — idle past a threshold or screen-locked, and the first push already goes out at urgent priority instead of waiting on a grace window nobody at the desk would see. *Urgent even at the Mac* does the same while you're at the desk.
@@ -199,7 +199,7 @@ changes with urgency rather than decoration.
 
 | Style | Look | Default for |
 |---|---|---|
-| **Island** | a dark tab hugging the top edge (icon, state, countdown) that opens into the full alert | before the meeting |
+| **Island** | a dark tab hugging the top edge (icon, state, meeting title, countdown) that opens into the full alert | before the meeting |
 | **Capsule** | a rounded pill with the countdown, title and Join, opening into the full row of actions | after it starts |
 | **Hairline** | a flat card with a thin edge, always open | when unanswered |
 
@@ -223,8 +223,8 @@ Each meeting occurrence has at most one visible popup. A newer scheduled reminde
 earlier reminder and retires the older escalation and snooze. Different meetings can still appear
 at the same time.
 
-The row of actions is **Join <provider>** (the one filled button, `↩`), **Snooze 5m**,
-**Dismiss** (`⌘D`), **Ignore**/**Ignore series** (`⌘⇧I`), and **More ▾** holding the two
+The row of actions is **Join <provider>** (the one filled button), **Snooze 5m**,
+**Dismiss**, **Ignore**/**Ignore series**, and **More ▾** holding the two
 remaining snoozes. With no meeting link, Dismiss becomes the filled button — there's always
 exactly one.
 

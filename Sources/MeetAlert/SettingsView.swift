@@ -154,9 +154,6 @@ struct AlertsTab: View {
                            value: $store.config.travelLeadMinutes, in: 10...120, step: 5, unit: " min")
             } header: {
                 Text("Timing")
-            } footer: {
-                // The panel's shortcuts, listed once (KBD-1); each button's tooltip repeats its own.
-                Text("In an alert: Return joins, 5 or Esc snoozes 5 minutes, ⌘D dismisses, ⌘⇧I ignores. More holds J (join), 1 (snooze 1 minute) and T (until start).").formFooter()
             }
         }
         .formStyle(.grouped)
