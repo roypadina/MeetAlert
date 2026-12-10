@@ -139,7 +139,7 @@ struct GuidePicture: View {
         block.always = always
         let open = items.map { block.isOpen(PopupRow(id: $0.key, urgent: $0.state.started)) }
         let size = CGSize(width: PopupBlockLayout.width, height: PopupBlockLayout.height(open, shown: open.count))
-        return MeetingBlock(items: items, block: block, fixedNow: now)  // not .disabled: it dims the row toggles
+        return MeetingBlock(items: items, rows: items.map { PopupRow(id: $0.key, urgent: $0.state.started) }, block: block, fixedNow: now)  // not .disabled: it dims the row toggles
             .frame(width: size.width, height: size.height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)

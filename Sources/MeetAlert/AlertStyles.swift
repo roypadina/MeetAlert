@@ -268,10 +268,12 @@ extension AlertContent {
                 if let onJoin {
                     Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
                         .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: true))
+                        .accessibilityLabel("Join \(meeting.title)")  // several rows: say which meeting
                         .help("Join the meeting")
                 } else {
                     Button("Dismiss", action: onDismiss)
                         .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: true))
+                        .accessibilityLabel("Dismiss \(meeting.title)")
                         .help("Done with this meeting, no more alerts")
                 }
             }
@@ -281,6 +283,8 @@ extension AlertContent {
                     metaRow.lineLimit(1).padding(.leading, 28)
                     actions(urgency, plain: true, skipPrimary: true).padding(.leading, 20)
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Actions for \(meeting.title)")  // the row's buttons, grouped under its meeting
                 .transition(.opacity)
             }
         }

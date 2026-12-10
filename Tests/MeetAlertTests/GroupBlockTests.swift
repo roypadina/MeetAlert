@@ -28,6 +28,16 @@ final class GroupBlockTests: XCTestCase {
         XCTAssertEqual(AlertPanel.next(current: .single("a"), wanted: .single("b"), held: true, alive: false), .single("b"))
     }
 
+    func testRowsNeverMoveUnderThePointer() {
+        // Pointer came in over b and a. Then c arrives on top and b starts (urgent, so it would open): both wait.
+        let held = [PopupRow(id: "b"), PopupRow(id: "a")]
+        let live = [PopupRow(id: "c"), PopupRow(id: "b", urgent: true), PopupRow(id: "a")]
+        XCTAssertEqual(AlertPanel.rowsUnderPointer(live: live, held: held), held)
+        // A phone ACK closes a: it goes at once, the rest keep their place.
+        XCTAssertEqual(AlertPanel.rowsUnderPointer(live: [PopupRow(id: "c"), PopupRow(id: "b")], held: held), [PopupRow(id: "b")])
+        XCTAssertGreaterThan(AlertPanel.holdLimit, 0)  // and nothing waits for ever (applied after holdLimit)
+    }
+
     func testAtMostFiveRowsThenMore() {
         let closed = Array(repeating: false, count: 7)
         XCTAssertEqual(L.shown(closed, room: 10_000), 5)
@@ -90,8 +100,8 @@ final class GroupBlockTests: XCTestCase {
     }
 
     func testAStartedOrUnansweredMeetingIsAnUrgentRow() {
-        // The same rule AlertPanel uses for its rows: started or escalated, not the last minute.
-        func urgent(_ s: PanelState) -> Bool { s.started || s.escalated }
+        // AlertPanel's row rule: started or escalated, not the last minute.
+        let urgent = AlertPanel.isUrgent
         let upcoming = PanelState()
         upcoming.lastMinute = true
         XCTAssertFalse(urgent(upcoming))

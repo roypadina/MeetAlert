@@ -97,6 +97,13 @@ enum AlertPanel {
     private static var items: [Item] = []  // arrival order
     private static var window: Window?
     private static var presenting = false  // closeWindow() resets pointer flags, whose callbacks land back in refresh()
+    /// The block's rows as they were when the pointer came in: rows never move under it (see `blockRows()`).
+    private static var heldRows: [PopupRow]?
+    /// When a change started waiting under the pointer (a swap, new or newly urgent rows); `holdLimit` caps the wait.
+    private static var swapWaitingSince: Date?
+    private static var rowsWaitingSince: Date?
+    static let holdLimit: TimeInterval = 4
+    private static var screenObserver: NSObjectProtocol?
     private static var waitingForScreen: Set<String> = []  // alertKeys whose show() retries until a display returns
     private static let margin: CGFloat = 12
     private static let previewKey = "preview"
@@ -212,11 +219,30 @@ enum AlertPanel {
         return current
     }
 
+    /// A started or unanswered meeting: its block row is always open.
+    static func isUrgent(_ state: PanelState) -> Bool { state.started || state.escalated }
+
+    /// A change waits under the pointer at most `holdLimit`, then applies anyway: a new alert must show. Starts the
+    /// clock (and a refresh when it runs out) on the first wait.
+    private static func mayHold(_ since: inout Date?) -> Bool {
+        guard let start = since else {
+            since = Date()
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(holdLimit))
+                refresh()
+            }
+            return true
+        }
+        return Date().timeIntervalSince(start) < holdLimit
+    }
+
     /// Bring the window in line with `items`: keep it, swap it (single ↔ block, or another single), or close it.
     private static func present() {
         guard !presenting else { return }
         presenting = true
         defer { presenting = false }
+        // Its display went away (undocked): open again on a screen that is there.
+        if let window, !NSScreen.screens.contains(window.screen) { closeWindow() }
         let current = window?.shows
         var held = false, alive = true
         switch current {
@@ -227,13 +253,21 @@ enum AlertPanel {
         case .block?: held = block.pointerInside
         case nil: break
         }
-        let target = next(current: current, wanted: presentation(for: items.map(\.key)), held: held, alive: alive)
+        let wanted = presentation(for: items.map(\.key))
+        if next(current: current, wanted: wanted, held: held, alive: alive) != wanted {
+            held = mayHold(&swapWaitingSince)  // a swap waits under the pointer, not for ever
+        } else {
+            swapWaitingSince = nil
+        }
+        let target = next(current: current, wanted: wanted, held: held, alive: alive)
         if target == current {
             if target == .block { updateBlock() }
             return
         }
+        let screen = window?.screen ?? screenUnderMouse()  // a swap stays on the window's display
+        swapWaitingSince = nil
         closeWindow()
-        guard let target, let screen = screenUnderMouse() else { return }
+        guard let target, let screen else { return }
         open(target, on: screen)
     }
 
@@ -254,6 +288,12 @@ enum AlertPanel {
     }
 
     private static func open(_ presentation: Presentation, on screen: NSScreen) {
+        if screenObserver == nil {  // a display change re-checks the window's screen
+            screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                                    object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { refresh() }
+            }
+        }
         let panel: NSPanel
         let final: NSRect
         var observers: [NSObjectProtocol] = []
@@ -311,18 +351,37 @@ enum AlertPanel {
         })
     }
 
-    /// The block's rows, newest first.
-    private static var rows: [PopupRow] {
-        items.reversed().map { PopupRow(id: $0.key, urgent: $0.state.started || $0.state.escalated) }
+    /// The block's rows, newest first. While the pointer is over the block they keep their place: a removed row goes,
+    /// but new rows and rows that just became urgent (open) wait until it leaves, at most `holdLimit`.
+    private static func blockRows() -> [PopupRow] {
+        let live = items.reversed().map { PopupRow(id: $0.key, urgent: isUrgent($0.state)) }
+        guard block.pointerInside else {
+            heldRows = nil
+            rowsWaitingSince = nil
+            return live
+        }
+        let held = rowsUnderPointer(live: live, held: heldRows ?? live)
+        if held == live || !mayHold(&rowsWaitingSince) {
+            heldRows = live
+            rowsWaitingSince = nil
+            return live
+        }
+        heldRows = held
+        return held
+    }
+
+    /// The held rows that are still alive, as they were (place and open state); new ones wait.
+    static func rowsUnderPointer(live: [PopupRow], held: [PopupRow]) -> [PopupRow] {
+        held.filter { row in live.contains { $0.id == row.id } }
     }
 
     private static func blockHeight() -> CGFloat {
-        let open = rows.map(block.isOpen)
+        let open = blockRows().map(block.isOpen)
         return PopupBlockLayout.height(open, shown: PopupBlockLayout.shown(open, room: block.room))
     }
 
     private static func blockView() -> MeetingBlock {
-        MeetingBlock(items: items.reversed().map { ($0.key, $0.meeting, $0.state, $0.actions) }, block: block)
+        MeetingBlock(items: items.reversed().map { ($0.key, $0.meeting, $0.state, $0.actions) }, rows: blockRows(), block: block)
     }
 
     /// New rows: new content, then the height.
@@ -391,6 +450,8 @@ struct RowActions {
 /// MeetAlert's group block: "N meetings", a row per meeting (newest first) with its state, time and Join.
 struct MeetingBlock: View {
     let items: [(key: String, meeting: Store.Meeting, state: PanelState, actions: RowActions)]
+    /// Newest first; may hold back new rows while the pointer is over the block.
+    let rows: [PopupRow]
     let block: PopupBlockState
     var fixedNow: Date? = nil  // Guide pictures: a stopped clock
 
@@ -402,7 +463,7 @@ struct MeetingBlock: View {
         PopupBlockView(symbol: escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol,
                        title: items.count == 1 ? "1 meeting" : "\(items.count) meetings",
                        signal: urgency.signal,
-                       rows: items.map { PopupRow(id: $0.key, urgent: $0.state.started || $0.state.escalated) },
+                       rows: rows,
                        block: block) { row, open, toggle in
             if let item = items.first(where: { $0.key == row.id }) {
                 let a = item.actions
