@@ -224,6 +224,70 @@ extension AlertContent {
         .onChange(of: state.escalated, initial: true) { _, escalated in pulsing = escalated && !reduceMotion }
     }
 
+    // MARK: Block row
+
+    /// One meeting inside the group block. Closed: state symbol, title, state word and time, and the one filled action
+    /// (Join, or Dismiss with nothing to join). Open (a click on the title or chevron, or urgent): the meta line and
+    /// the other actions below. Hover changes nothing here.
+    func rowCard(_ urgency: Urgency, _ remaining: TimeInterval, open: Bool, toggle: (() -> Void)?) -> some View {
+        let late = Int(-remaining / 60)
+        let when = remaining > 0 ? "Starting in \(countdown(remaining).big) \(countdown(remaining).unit)"
+            : late < 1 ? "Started now" : "Started \(late) min ago"
+        let line = state.escalated ? "Not acknowledged — phone alerted · \(when)" : when
+        let summary = HStack(spacing: 10) {
+            Image(systemName: state.escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(urgency.signal)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(meeting.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(line).font(.system(size: 11, weight: .medium)).foregroundStyle(urgency.signal).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if toggle != nil {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(meeting.title), \(line)")
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                if let toggle {
+                    Button(action: toggle) { summary }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(open ? "Expanded" : "Collapsed")
+                        .accessibilityHint(open ? "Hides the meeting's actions" : "Shows the meeting's actions")
+                        .help(open ? "Hide actions" : "Show actions")
+                } else {
+                    summary
+                }
+                if let onJoin {
+                    Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
+                        .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: true))
+                        .help("Join the meeting")
+                } else {
+                    Button("Dismiss", action: onDismiss)
+                        .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: true))
+                        .help("Done with this meeting, no more alerts")
+                }
+            }
+            .frame(height: PopupBlockLayout.row)
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    metaRow.lineLimit(1).padding(.leading, 28)
+                    actions(urgency, plain: true, skipPrimary: true).padding(.leading, 20)
+                }
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
     // MARK: Shared
 
     /// Glass surface (Theme.ink over material); opaque with a 2 pt edge under Increase Contrast
@@ -249,7 +313,7 @@ extension AlertContent {
     }
 }
 
-/// Hover opens a compact panel, brings it to the front of the stack and holds back a restyle; it ends 0.3 s
+/// Hover opens a compact single panel and holds back a restyle; it ends 0.3 s
 /// after the pointer leaves, so a pass across the edge doesn't flicker it.
 private struct HoverOpen<S: Shape>: ViewModifier {
     let state: PanelState
@@ -264,7 +328,6 @@ private struct HoverOpen<S: Shape>: ViewModifier {
                 generation += 1
                 if inside {
                     hovering = true
-                    state.raise()
                 } else {
                     let mine = generation
                     Task { @MainActor in

@@ -54,7 +54,15 @@ struct AlertStyleTab: View {
                     }
                 }
             } footer: {
-                Text("Hairline is a flat card. Capsule is a one-line pill and Island is a dark tab under the menu bar. Before the meeting Capsule and Island stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
+                Text("Each style is for one alert on its own. Hairline is a flat card. Capsule is a one-line pill and Island is a dark tab under the menu bar. Before the meeting Capsule and Island stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
+            }
+            Section {
+                Picker("Alerts in a group", selection: $store.config.groupAlwaysExpanded) {
+                    Text("Click to expand").tag(false)
+                    Text("Always expanded").tag(true)
+                }
+            } footer: {
+                Text("Two or more alerts at once arrive as one group, newest first. Click a meeting to show its actions, or keep them all open. Meetings that started or went unanswered are always open.").formFooter()
             }
             Section {
                 HStack {
@@ -66,6 +74,7 @@ struct AlertStyleTab: View {
         }
         .formStyle(.grouped)
         // Re-show an open preview with the new choice, silently, in the state it was showing.
+        .onChange(of: store.config.groupAlwaysExpanded, initial: true) { _, always in AlertPanel.block.always = always }
         .onChange(of: store.config.alertStyles) { _, styles in
             if AlertPanel.isPreviewShowing { AlertPanel.showPreview(state: AlertPanel.lastPreviewState, styles: styles, sound: false) }
         }

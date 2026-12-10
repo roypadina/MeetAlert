@@ -436,15 +436,6 @@ final class AlertCleanupTests: XCTestCase {
         }
     }
 
-    func testStackOffsetsUseEachPanelsHeightAndClampToTheLastSlot() {
-        // Same-height panels (Hairline, 152 + 10 gap): one slot each, clamped once full.
-        XCTAssertEqual(AlertPanel.stackOffsets([152, 152, 152, 152], gap: 10, room: 520), [0, 162, 324, 324])
-        // Mixed heights: a collapsed Capsule (56) reserves only its visible height.
-        XCTAssertEqual(AlertPanel.stackOffsets([56, 140, 40], gap: 10, room: 1000), [0, 66, 216])
-        // Not even the first fits: it still sits at the top.
-        XCTAssertEqual(AlertPanel.stackOffsets([152, 152], gap: 10, room: 100), [0, 0])
-    }
-
     func testAlertStateFollowsStartAndEscalation() {
         XCTAssertEqual(Store.AlertState.of(remaining: 61, escalated: false), .upcoming)
         XCTAssertEqual(Store.AlertState.of(remaining: 0.5, escalated: false), .upcoming)
@@ -452,29 +443,6 @@ final class AlertCleanupTests: XCTestCase {
         XCTAssertEqual(Store.AlertState.of(remaining: -5, escalated: false), .started)
         XCTAssertEqual(Store.AlertState.of(remaining: 61, escalated: true), .unanswered)
         XCTAssertEqual(Store.AlertState.of(remaining: -5, escalated: true), .unanswered)
-    }
-
-    /// Stack rule: an opening compact panel pushes the ones below down, never covers them, and never moves itself.
-    func testHoveredCompactPanelPushesTheStackDownWithoutOverlap() {
-        let states = (0..<3).map { _ in PanelState() }  // three upcoming alerts: collapsed Islands by default
-        var reflows = 0
-        states[1].onPinnedChange = { reflows += 1 }
-        let room: CGFloat = 900, gap: CGFloat = 10
-        func frames() -> [(top: CGFloat, height: CGFloat)] {
-            let heights = states.map(\.visualHeight)
-            return zip(AlertPanel.stackOffsets(heights, gap: gap, room: room), heights).map { ($0, $1) }
-        }
-        let closed = frames()
-        for open in states.indices {
-            states.forEach { $0.pointerInside = false }
-            states[open].pointerInside = true
-            let f = frames()
-            XCTAssertEqual(f[open].height, Store.AlertStyle.island.expanded.height)
-            XCTAssertEqual(f[open].top, closed[open].top)  // the hovered panel never moves
-            for i in f.indices.dropLast() { XCTAssertLessThanOrEqual(f[i].top + f[i].height, f[i + 1].top) }  // no overlap
-            XCTAssertLessThanOrEqual(f.last!.top + f.last!.height, room)  // inside visibleFrame
-        }
-        XCTAssertGreaterThan(reflows, 0)  // entering/leaving asks the stack to lay out again
     }
 
     func testRestyleWaitsWhileThePointerIsOverThePanelOrItIsKey() {
@@ -503,16 +471,13 @@ final class AlertCleanupTests: XCTestCase {
         var styleChanges = 0
         state.onStyleChange = { styleChanges += 1 }
         XCTAssertEqual(state.style, .island)
-        XCTAssertEqual(state.visualHeight, 40)  // collapsed Island
         state.started = true
         XCTAssertEqual(state.style, .capsule)
-        XCTAssertEqual(state.visualHeight, 140)  // started pins it open
         state.escalated = true
         XCTAssertEqual(state.style, .hairline)
-        XCTAssertEqual(state.visualHeight, 152)
         XCTAssertEqual(styleChanges, 2)
 
-        // Both states on the same style: no restyle, only a stack-height update.
+        // Both states on the same style: no restyle, only an open-state update (a block row's height).
         let same = PanelState()
         same.styles = [.upcoming: .capsule, .started: .capsule]
         var pinned = 0
