@@ -16,7 +16,6 @@ struct MenuBarTab: View {
                 Text("macOS shows the same item on every display, so MeetAlert switches by what is connected. The external setting applies whenever an external display is connected, including on the built-in screen; Macs without a built-in display always use it. Minimal shows the icon and a countdown, such as 12m or 1h.").formFooter()
             }
             Section("Guide") {
-                GuideSettingsToggle()
                 Button("MeetAlert Guide") { GuideWindow.showTour() }
             }
         }
