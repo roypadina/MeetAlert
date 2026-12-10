@@ -91,6 +91,7 @@ final class Store {
         var menuBarModeBuiltIn: MenuBarMode = .full  // only the built-in display active
         var menuBarModeExternal: MenuBarMode = .full  // any external display connected (incl. clamshell)
         var alertStyles: [AlertState: AlertStyle] = [:]  // the user's choices; a missing state uses its default
+        var groupAlwaysExpanded = false  // 2+ alerts in one block: rows open on a click (false) or are always open
         // Secrets: Keychain only, deliberately not in CodingKeys (never written to config.json).
         var ntfyToken = ""  // optional Bearer token for a protected server
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
@@ -98,7 +99,7 @@ final class Store {
         private enum CodingKeys: String, CodingKey {
             case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, travelLeadMinutes,
                  agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
-                 menuBarModeBuiltIn, menuBarModeExternal, alertStyles
+                 menuBarModeBuiltIn, menuBarModeExternal, alertStyles, groupAlwaysExpanded
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
         }
 
@@ -136,6 +137,7 @@ final class Store {
             menuBarModeExternal = (try c.decodeIfPresent(String.self, forKey: .menuBarModeExternal)).flatMap(MenuBarMode.init(rawValue:)) ?? .full
             // String-keyed on the wire (an enum-keyed dictionary encodes as an array). Unknown states or
             // styles, or a wrong type, are dropped (that state uses its default); never throw, it resets the config.
+            groupAlwaysExpanded = (try? c.decodeIfPresent(Bool.self, forKey: .groupAlwaysExpanded)) ?? false
             let styles = (try? c.decodeIfPresent([String: String].self, forKey: .alertStyles)) ?? nil
             alertStyles = Dictionary(uniqueKeysWithValues: (styles ?? [:]).compactMap { key, value in
                 AlertState(rawValue: key).flatMap { state in AlertStyle(rawValue: value).map { (state, $0) } }
@@ -188,6 +190,7 @@ final class Store {
             try c.encode(menuBarModeBuiltIn, forKey: .menuBarModeBuiltIn)
             try c.encode(menuBarModeExternal, forKey: .menuBarModeExternal)
             try c.encode(Dictionary(uniqueKeysWithValues: alertStyles.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: .alertStyles)
+            try c.encode(groupAlwaysExpanded, forKey: .groupAlwaysExpanded)
         }
     }
 
@@ -832,6 +835,7 @@ final class Store {
     private func showPanel(_ m: Meeting, alertKey: String, token: String?) {
         guard preparePanel(m, alertKey: alertKey, resumingSnooze: token == nil) else { return }
         if let presentPanelForTesting { return presentPanelForTesting(alertKey) }
+        AlertPanel.block.always = config.groupAlwaysExpanded
         AlertPanel.show(m, alertKey: alertKey, styles: config.alertStyles,
             onAck: { [weak self] in self?.ack(alertKey) },
             onSnooze: { [weak self] minutes in self?.snooze(m, alertKey: alertKey, minutes: minutes) },

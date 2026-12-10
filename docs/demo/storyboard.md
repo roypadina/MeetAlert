@@ -1,6 +1,6 @@
 # MeetAlert demo — storyboard (13.1 s, loops)
 
-Real code: `AlertContent` + `Theme` from `Sources/MeetAlert/AlertPanel.swift` / `AlertStyles.swift` / `Theme.swift`, compiled unchanged
+Real code: `AlertContent` + `Theme` from `Sources/MeetAlert/AlertPanel.swift` / `AlertStyles.swift` / `Theme.swift` (+ `PopupBlock.swift`, which `AlertPanel.swift` needs), compiled unchanged
 (`stubs.swift` stands in for `Store.Meeting`, `Store.AlertStyle`/`AlertState` and `Ntfy.provider`). The alert uses the default style
 before a meeting, Island. Status-item text/symbol follow `Store.menuBarTextFor/symbolFor`; menu rows copy `MenuContent`
 in `MeetAlertApp.swift`. Fake data: "Design review" 9:46–10:15 AM (Zoom), Customer sync, Team lunch, Roadmap planning; calendar "Work".

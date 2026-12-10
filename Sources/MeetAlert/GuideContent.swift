@@ -27,9 +27,9 @@ enum GuideApp {
     static let reviewedFor = "1.15.2"
 
     static let tour: [GuidePage] = [
-        GuidePage(tour: "alerts", introduced: "1.15.0",
+        GuidePage(tour: "alerts", introduced: "1.15.0", updated: "1.16.0", changed: "Several alerts at once now arrive as one group; click a meeting to open it",
                   title: "Alerts that wait for you",
-                  text: "A few minutes before each meeting an alert appears at the top of the screen. Point at it or click it to open it, then Join the call, Snooze 5 Min or Dismiss. It stays until you answer it or the meeting ends.",
+                  text: "Before each meeting an alert appears at the top of the screen until you answer it. Point at it or click it, then Join, Snooze 5 Min or Dismiss. Several at once arrive as one group: click a meeting to open it.",
                   picture: "An open alert for Design review starting in 3 minutes, with Join, Snooze 5 Min and Dismiss.", art: .alert),
         GuidePage(tour: "alert-style", introduced: "1.15.0",
                   title: "Choose how alerts look",
@@ -66,11 +66,16 @@ enum GuideApp {
                   text: "By default an alert is an Island before the meeting, a Capsule once it starts and a Hairline if unanswered. Settings › Alert Style changes each one, Preview shows it, and Restore Defaults brings these back.",
                   picture: "The default ladder of three alerts next to Settings › Alert Style, with a style and a Preview button for each case.",
                   art: .ladderSettings, guide: "alert-style"),
+        GuidePage(news: "alert-group", introduced: "1.16.0",
+                  title: "Several alerts arrive as one group",
+                  text: "Two or more alerts at once arrive as one group, a row per meeting, newest first, and nothing moves. Click a meeting to open its actions. Settings › Alert Style › Alerts in a group can keep every row open.",
+                  picture: "One group of three meetings, newest first; Design review is open with Join, Snooze 5 Min and Dismiss.",
+                  art: .group, guide: "alerts"),
     ]
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case alert, ladder, phone, menuBar, calendars, styles, ladderSettings }
+enum GuideArt: CaseIterable { case alert, ladder, phone, menuBar, calendars, styles, ladderSettings, group }
 
 /// One page's picture: the app's own views with made-up, fixed data (stable renders), inert, fits 512 × 250.
 struct GuidePicture: View {
@@ -87,6 +92,7 @@ struct GuidePicture: View {
             case .calendars: calendars
             case .styles: styles
             case .ladderSettings: ladderSettings
+            case .group: Self.group(scale: 0.86)
             }
         }
         .allowsHitTesting(false)
@@ -108,6 +114,32 @@ struct GuidePicture: View {
         return AlertContent(meeting: meeting, state: state, forceExpanded: open, fixedNow: now,
                             onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
             .disabled(true)
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
+    }
+
+    /// A real group block of three upcoming meetings, newest first, the middle one opened by a click. Stopped clock.
+    static func group(scale: CGFloat, always: Bool = false, started: Bool = false) -> some View {
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 13, hour: 10))!
+        let now = start.addingTimeInterval(started ? 90 : -160)
+        func item(_ key: String, _ title: String, minutes: Double, provider: String?) -> (key: String, meeting: Store.Meeting, state: PanelState, actions: RowActions) {
+            let at = start.addingTimeInterval(minutes * 60)
+            let state = PanelState()
+            state.started = at <= now
+            let meeting = Store.Meeting(key: key, title: title, start: at, end: at.addingTimeInterval(1800), hasPhysicalLocation: provider == nil,
+                                        joinURL: provider.flatMap(URL.init(string:)), seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
+            return (key, meeting, state, RowActions(onJoin: provider == nil ? nil : {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {}))
+        }
+        let items = [item("c", "Budget sync", minutes: 2, provider: nil),
+                     item("b", "Design review", minutes: 0, provider: "https://meet.google.com/abc-defg-hij"),
+                     item("a", "Standup", minutes: started ? -2 : 1, provider: "https://zoom.us/j/123456789")]
+        let block = PopupBlockState()
+        block.expanded = "b"
+        block.always = always
+        let open = items.map { block.isOpen(PopupRow(id: $0.key, urgent: $0.state.started)) }
+        let size = CGSize(width: PopupBlockLayout.width, height: PopupBlockLayout.height(open, shown: open.count))
+        return MeetingBlock(items: items, rows: items.map { PopupRow(id: $0.key, urgent: $0.state.started) }, block: block, fixedNow: now)  // not .disabled: it dims the row toggles
             .frame(width: size.width, height: size.height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)

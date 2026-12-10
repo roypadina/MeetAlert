@@ -92,8 +92,19 @@ final class ScreenshotTests: XCTestCase {
             }
         }
         rows.insert("<h2>Default ladder</h2><div class=\"row\">\(ladder.joined())</div><h2>Every style</h2>", at: 0)
-        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 300), name: "settings-alert-style", dir: dir)
-        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 300), name: "settings-alert-style-dark", dark: true, dir: dir)
+        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 420), name: "settings-alert-style", dir: dir)
+        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 420), name: "settings-alert-style-dark", dark: true, dir: dir)
+        // Group block: one opened by a click, every row open, and a started meeting (urgent: open without a click).
+        var blocks: [String] = []
+        for (name, always, started) in [("click", false, false), ("always", true, false), ("started", false, true)] {
+            for dark in [false, true] {
+                let file = "block-\(name)-\(dark ? "dark" : "light")"
+                let view = GuidePicture.group(scale: 1, always: always, started: started).padding(20)
+                let host = NSHostingView(rootView: view)
+                try png(view, size: host.fittingSize, name: file, dark: dark, dir: dir)
+                blocks.append("<figure class=\"\(dark ? "dark" : "light")\"><img src=\"\(file).png\" width=\"\(Int(host.fittingSize.width))\"><figcaption>\(file)</figcaption></figure>")
+            }
+        }
         try png(MenuBarTab(store: Store()), size: CGSize(width: 520, height: 340), name: "settings-menu-bar", dir: dir)  // holds the Guide section
         let html = """
             <!doctype html><meta charset="utf-8"><title>MeetAlert alert styles</title>
@@ -104,6 +115,7 @@ final class ScreenshotTests: XCTestCase {
             Every style: c = collapsed, x = expanded; Capsule/Island are collapsed only before the meeting (not in
             the last minute); started and unanswered alerts are always open. Material renders flat offscreen.</p>
             \(rows.joined(separator: "\n"))
+            <h3>Group block (2+ alerts)</h3><div class="row">\(blocks.joined())</div>
             <h3>Settings → Alert Style</h3><div class="row"><figure class="light"><img src="settings-alert-style.png" width="520"></figure>
             <figure class="dark"><img src="settings-alert-style-dark.png" width="520"></figure></div>
             """

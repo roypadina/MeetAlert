@@ -220,7 +220,13 @@ fades or nothing).
 
 Each meeting occurrence has at most one visible popup. A newer scheduled reminder replaces its
 earlier reminder and retires the older escalation and snooze. Different meetings can still appear
-at the same time.
+at the same time: two or more alerts arrive as **one group** at the top centre of the screen, with a
+header (**3 meetings**) and one row per meeting, newest first (at most five, then **+N more**). Each
+row shows the meeting's title, its state and time, and **Join** (or **Dismiss** with nothing to join).
+Click a row to open it in place with the rest of its actions; the group grows downward and nothing
+else moves, and pointing at it never opens or moves anything. A meeting that has started or gone
+unanswered is always open. **Settings → Alert Style → Alerts in a group** picks **Click to expand**
+(the default) or **Always expanded**. A single alert keeps its own style.
 
 The row of actions is **Join** (the one filled button; Hairline says **Join <provider>**), **Snooze 5 Min**,
 **Dismiss**, **Ignore**/**Ignore Series**, and **More ▾** holding the two
@@ -276,6 +282,7 @@ raw file editing.
 | `ntfyTopic` | `""` (empty) | Your private ntfy topic. **Empty means phone push is off** — desktop popups still work, nothing goes to your phone. See [ntfy setup](#ntfy-setup). |
 | `calendarColors` | `{}` | Per-calendar colour override for the popup's calendar dot, as `calendarIdentifier` → `"#RRGGBB"`. Anything missing (or an unparseable value) falls back to that calendar's own macOS colour. Set it from Settings → Calendars rather than by hand. |
 | `alertStyles` | `{}` | Alert style per moment: keys `upcoming`, `started`, `unanswered`; values `island`, `capsule`, `hairline` — e.g. `{"upcoming": "hairline"}`. A missing or unknown entry uses the default ladder (Island → Capsule → Hairline). Set it from Settings → Alert Style. |
+| `groupAlwaysExpanded` | `false` | Two or more alerts at once show as one group. `false` = a row opens when you click it, `true` = every row is open. Started and unanswered meetings are always open. Set it from Settings → Alert Style → Alerts in a group. |
 | `menuBarModeBuiltIn` | `"full"` | Menu bar text when only the built-in display is active: `"full"` = time and title (`in 12m · Standup`), `"timeOnly"` = `in 12m`, `"minimal"` = icon plus `12m` / `1h` (whole hours from 60 minutes). Warnings always show their text. |
 | `menuBarModeExternal` | `"full"` | Same choices, used whenever any external display is connected (including mirroring and clamshell; a Mac without a built-in display always uses this one). macOS draws one item on every display, so it applies to the built-in screen too while a monitor is plugged in. |
 | `calendarIds` | `null` | `null` = every calendar. `[]` (untick every calendar in Settings) = watch **nothing**, on purpose — menu bar shows "no calendars selected". A non-empty list that matches zero live calendars (e.g. an account was re-added and identifiers rotated) is treated as **stale**, not deliberate: MeetAlert falls back to every calendar and shows a ⚠︎ warning instead of going silently dead. |
