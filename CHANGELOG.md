@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-10
+
 ### Changed
 - Several alerts at once now arrive as one group; click a row to open it. The group shows "N meetings" and one row per meeting, newest first (at most five, then "+N more"), each with its state, time and Join. It grows downward and never moves anything else; pointing at it changes nothing. Started and unanswered meetings are always open. A single alert keeps its own style and still opens when you point at it.
 

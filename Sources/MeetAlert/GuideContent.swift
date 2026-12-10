@@ -27,7 +27,7 @@ enum GuideApp {
     static let reviewedFor = "1.15.2"
 
     static let tour: [GuidePage] = [
-        GuidePage(tour: "alerts", introduced: "1.15.0", updated: "NEXT", changed: "Several alerts at once now arrive as one group; click a meeting to open it",
+        GuidePage(tour: "alerts", introduced: "1.15.0", updated: "1.16.0", changed: "Several alerts at once now arrive as one group; click a meeting to open it",
                   title: "Alerts that wait for you",
                   text: "Before each meeting an alert appears at the top of the screen until you answer it. Point at it or click it, then Join, Snooze 5 Min or Dismiss. Several at once arrive as one group: click a meeting to open it.",
                   picture: "An open alert for Design review starting in 3 minutes, with Join, Snooze 5 Min and Dismiss.", art: .alert),
@@ -66,7 +66,7 @@ enum GuideApp {
                   text: "By default an alert is an Island before the meeting, a Capsule once it starts and a Hairline if unanswered. Settings › Alert Style changes each one, Preview shows it, and Restore Defaults brings these back.",
                   picture: "The default ladder of three alerts next to Settings › Alert Style, with a style and a Preview button for each case.",
                   art: .ladderSettings, guide: "alert-style"),
-        GuidePage(news: "alert-group", introduced: "NEXT",
+        GuidePage(news: "alert-group", introduced: "1.16.0",
                   title: "Several alerts arrive as one group",
                   text: "Two or more alerts at once arrive as one group, a row per meeting, newest first, and nothing moves. Click a meeting to open its actions. Settings › Alert Style › Alerts in a group can keep every row open.",
                   picture: "One group of three meetings, newest first; Design review is open with Join, Snooze 5 Min and Dismiss.",
