@@ -429,6 +429,7 @@ final class Store {
             return presentFeedbackCard()
         }
         if let feedbackShown = persisted.feedbackPrompt.shownAt.max(), now < feedbackShown.addingTimeInterval(14 * 86400) { return }
+        if persisted.feedbackPrompt.holdsSupportAsk(now: now, appVersion: Self.appVersion) { return }
         guard persisted.supportPrompt.mayAsk(now: now, installDate: installDate,
                                              meetingsCaught: persisted.meetingsCaught, appVersion: Self.appVersion)
         else { return }
@@ -445,6 +446,11 @@ final class Store {
                                giveUp: { SupportPanel.idleSeconds() > 120 || SupportPanel.micInUse() },
                                onAnswer: { [weak self] answer in self?.answerFeedbackCard(answer, record: record) },
                                onClosed: { [weak self] in self?.feedbackCardShowing = false })
+    }
+
+    func recordBugSent() {
+        persisted.feedbackPrompt.recordBugSent(now: Date(), appVersion: Self.appVersion)
+        saveState()
     }
 
     private func answerFeedbackCard(_ answer: FeedbackPromptState.Answer, record: Bool) {

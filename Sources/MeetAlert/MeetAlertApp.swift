@@ -21,7 +21,9 @@ struct MeetAlertApp: App {
                      "Phone push: \(store.config.ntfyTopic.isEmpty ? "off" : "on")"]
                 },
                 recentLog: { Ntfy.recentLog() },
-                present: { AccessoryWindows.shared.show($0) })
+                present: { AccessoryWindows.shared.show($0) },
+                supporterNote: "Tipped on Ko-fi? Add your Ko-fi name and your request goes to the front of my queue.",
+                onBugSent: { store.recordBugSent() })
             UsageData.slug = "meetalert"
             UsageData.endpoint = { FeedbackWindow.app.endpoint }
             if ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1" { UsageData.blocked = true }

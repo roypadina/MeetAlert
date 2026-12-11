@@ -172,7 +172,8 @@ final class ScreenshotTests: XCTestCase {
         let dir = Self.repo.appendingPathComponent("build/feedback")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let app = FeedbackApp(name: "MeetAlert", slug: "meetalert", repo: "roypadina/MeetAlert", compiledEndpoint: "http://127.0.0.1:8787",
-                              diagnostics: { ["Calendar access: granted", "Phone push: on"] })
+                              diagnostics: { ["Calendar access: granted", "Phone push: on"] },
+                              supporterNote: "Tipped on Ko-fi? Add your Ko-fi name and your request goes to the front of my queue.")
         for dark in [false, true] {
             let mode = dark ? "dark" : "light"
             let card = FeedbackCardView(appName: "MeetAlert", accent: Theme.calm, onAccent: Theme.onSignal)

@@ -16,6 +16,18 @@ final class FeedbackPromptTests: XCTestCase {
         XCTAssertTrue(may(s, days: 7, uses: 10))
     }
 
+    func testSentBugHoldsTipAskUntilNewVersionOrThirtyDays() throws {
+        var s = FeedbackPromptState()
+        XCTAssertFalse(s.holdsSupportAsk(now: install, appVersion: "1.17.0"))
+        s.recordBugSent(now: install, appVersion: "1.17.0")
+        XCTAssertTrue(s.holdsSupportAsk(now: install.addingTimeInterval(29 * day), appVersion: "1.17.0"))
+        XCTAssertFalse(s.holdsSupportAsk(now: install.addingTimeInterval(30 * day), appVersion: "1.17.0"))
+        XCTAssertFalse(s.holdsSupportAsk(now: install.addingTimeInterval(day), appVersion: "1.17.1"))
+        let decoded = try JSONDecoder().decode(FeedbackPromptState.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(decoded, s)
+        XCTAssertNil(try JSONDecoder().decode(FeedbackPromptState.self, from: Data("{}".utf8)).bugSentAt)
+    }
+
     func testSixtyDaysBetweenAsksAndQuietAfterAnswers() {
         var s = FeedbackPromptState()
         let shown = install.addingTimeInterval(8 * day)

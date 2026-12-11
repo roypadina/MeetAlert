@@ -17,6 +17,8 @@ struct FeedbackApp {
     var diagnostics: () -> [String] = { [] }  // app-specific, non-identifying (permission states, feature on/off)
     var recentLog: () -> [String] = { [] }  // last lines of the app's own log, already redacted; opt-in per bug report
     var present: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+    var supporterNote = ""  // feature form only, e.g. a Ko-fi perk line; empty = hidden
+    var onBugSent: () -> Void = {}  // a bug report reached GitHub (relay only); the app may hold its tip card
 
     /// Dev override (`defaults write <bundle> feedbackEndpoint http://127.0.0.1:8787`), loopback only.
     var endpoint: String {
@@ -48,6 +50,8 @@ struct FeedbackPromptState: Codable, Equatable {
     var shownAt: [Date] = []  // every ask, lifetime (capped at 3)
     var quietUntil: Date?
     var never = false
+    var bugSentAt: Date?  // last bug report sent through the relay, and the app version it was sent from
+    var bugSentVersion: String?
 
     static let day: TimeInterval = 24 * 3600
     static let lifetimeAsks = 3
@@ -59,6 +63,8 @@ struct FeedbackPromptState: Codable, Equatable {
         shownAt = try c.decodeIfPresent([Date].self, forKey: .shownAt) ?? []
         quietUntil = try c.decodeIfPresent(Date.self, forKey: .quietUntil)
         never = try c.decodeIfPresent(Bool.self, forKey: .never) ?? false
+        bugSentAt = try c.decodeIfPresent(Date.self, forKey: .bugSentAt)
+        bugSentVersion = try c.decodeIfPresent(String.self, forKey: .bugSentVersion)
     }
 
     /// First ask after ≥ 7 days and ≥ `minUses` real uses; then ≥ 60 days apart, 3 asks per install at most.
@@ -73,6 +79,14 @@ struct FeedbackPromptState: Codable, Equatable {
     }
 
     mutating func recordShown(_ now: Date) { shownAt.append(now) }
+
+    mutating func recordBugSent(now: Date, appVersion: String) { bugSentAt = now; bugSentVersion = appVersion }
+
+    /// No tip ask while a bug they reported is unfixed: until another version runs or 30 days pass.
+    func holdsSupportAsk(now: Date, appVersion: String) -> Bool {
+        guard let bugSentAt else { return false }
+        return appVersion == bugSentVersion && now < bugSentAt.addingTimeInterval(30 * Self.day)
+    }
 
     /// Report = quiet 120 days (they already talk to us); not now or no answer = 60 days; never = for good.
     mutating func record(_ answer: Answer, now: Date) {
@@ -237,6 +251,7 @@ final class FeedbackFormModel {
                                              diagnostics: diagnostics, log: log, openedSeconds: seconds) {
             case .success(let sent):
                 phase = .sent(sent.number, sent.url)
+                if kind == .bug { app.onBugSent() }
                 Self.draft = nil  // the window may have closed mid-send: never offer the same report again
                 AccessibilityNotification.Announcement("Sent. Issue \(sent.number) is open on GitHub.").post()
             case .failure(let failure):
@@ -302,6 +317,9 @@ struct FeedbackForm: View {
             .onChange(of: model.details) { _, t in if t.count > FeedbackFormModel.detailsLimit { model.details = String(t.prefix(FeedbackFormModel.detailsLimit)) } }
             if model.details.count > FeedbackFormModel.detailsLimit - 500 {
                 Text("\(model.details.count) of \(FeedbackFormModel.detailsLimit) characters").font(.caption).foregroundStyle(.secondary)
+            }
+            if model.kind == .feature, !model.app.supporterNote.isEmpty {
+                Text(model.app.supporterNote).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Toggle(isOn: $model.includeDiagnostics) {
                 VStack(alignment: .leading, spacing: 2) {
