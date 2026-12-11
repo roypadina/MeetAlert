@@ -215,13 +215,14 @@ final class FeedbackFormModel {
     var includeLog = false  // off by default: even redacted, a log says when you had meetings
     var phase = Phase.editing
     var close: () -> Void = {}
-    private let opened = Date()
+    private let opened: Date
     private static var draft: (title: String, details: String)?
 
     init(app: FeedbackApp, kind: FeedbackKind) {
         self.app = app
         self.kind = kind
-        if let draft = Self.draft { title = draft.title; details = draft.details }
+        // A restored draft was written earlier: don't let the relay's 3-second bot check refuse it.
+        if let draft = Self.draft { title = draft.title; details = draft.details; opened = Date(timeIntervalSinceNow: -3) } else { opened = Date() }
     }
 
     static func keepDraft(_ model: FeedbackFormModel) {

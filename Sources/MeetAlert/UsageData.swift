@@ -41,7 +41,7 @@ enum UsageData {
     /// Off, blocked or no endpoint (public source builds): no switch in Settings, no id, nothing counted or sent.
     static var active: Bool {
         guard enabled else {  // turned off with `defaults`, not the switch: purge here too
-            if UserDefaults.standard.object(forKey: installKey) != nil { enabled = false }
+            if [installKey, countsKey].contains(where: { UserDefaults.standard.object(forKey: $0) != nil }) { enabled = false }
             return false
         }
         return !blocked && !endpoint().isEmpty

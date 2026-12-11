@@ -383,20 +383,18 @@ Tipped on [Ko-fi](https://ko-fi.com/roypadina)? Add your Ko-fi name to the reque
 
 ## Privacy
 
-MeetAlert never sends your meetings, calendars, ntfy topic or anything that identifies you.
-
-**Usage data (on by default).** Once a day MeetAlert sends one anonymous report, so I can see which versions and features are used and what to fix next. It holds:
+**Usage data (on by default).** Once a day MeetAlert sends one anonymous report, so I can see which versions and features are used and what to fix next. The report never holds your meetings, calendars, ntfy topic or anything that identifies you. It holds:
 
 - a random ID made on your Mac (not tied to you, your Mac or your Apple ID), the day, the app version and build, the macOS major version (for example 27), Apple Silicon or Intel, and your language;
 - how long ago MeetAlert was installed, in ranges (0, 1, 2–7, 8–30, 31–90, 91+ days);
-- which features are on: booleans and choices only, such as phone push on/off, the alert style per case and the menu-bar mode ([the full list](Sources/MeetAlert/Store.swift), `usageSettings()`);
-- counts since the last report, such as alerts shown, snoozes and phone pushes.
+- which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as phone push on/off, how many ignore keywords, the alert style per case and the menu-bar mode ([the full list](Sources/MeetAlert/Store.swift), `usageSettings()`);
+- counts since the last report: alerts shown, answered and snoozed on Mac or phone, auto-dismissed, phone pushes, escalations and failures, and which button you chose on the feedback and Ko-fi cards.
 
 The complete list of fields is one function: `UsageData.report` in [UsageData.swift](Sources/MeetAlert/UsageData.swift). The report goes through a small relay I run on Cloudflare to [TelemetryDeck](https://telemetrydeck.com) (EU-hosted, built for privacy). Neither stores your IP address. The first report waits at least 24 hours after you install or update to a version that has the switch.
 
 **Turn it off:** Settings → Alerts → Usage Data, or `defaults write com.roy.meetalert usageDataEnabled -bool false`. Off deletes the random ID and any counts not yet sent, and nothing more is sent.
 
-**Bug reports and feature requests** you send from the app go through the same relay and become public GitHub issues. They hold what you type and, only if you tick the boxes, the app and macOS version and the recent app log with your ntfy topic hidden. Source builds (without the release relay) open GitHub in your browser instead and send nothing.
+**Bug reports and feature requests** you send from the app go through the same relay and become public GitHub issues. They hold what you type, the app and Mac details shown under the checkbox (app and macOS version, Apple Silicon or Intel, calendar access, phone push on/off; ticked by default, untick to leave them out) and, only if you tick it, the recent app log with your ntfy topic hidden. Source builds (without the release relay) open GitHub in your browser instead and send nothing.
 
 ## More Mac apps by Roy
 

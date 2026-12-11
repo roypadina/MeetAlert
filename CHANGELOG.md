@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.17.0] - 2026-12-11
 
 ### Added
-- **Report a Bug…** and **Request a Feature…** in the menu: write it in the app and it becomes a GitHub issue, no GitHub account needed. You choose whether to include the app and macOS version and the recent app log (your ntfy topic is hidden).
+- **Report a Bug…** and **Request a Feature…** in the menu: write it in the app and it becomes a GitHub issue, no GitHub account needed. You choose whether to include the app and Mac details (versions, calendar access, phone push on/off) and the recent app log (your ntfy topic is hidden).
 - Now and then, after a meeting ends, a small card asks whether anything is broken or missing. "Don't Ask Again" stops it for good.
 - Anonymous usage data, sent once a day (app and macOS version, which features are on, counts such as alerts shown). Turn it off in Settings → Alerts → Usage Data. Details in the README.
 
