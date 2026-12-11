@@ -50,6 +50,7 @@ brew install --cask roypadina/tap/meetalert
 - [Morning agenda](#morning-agenda)
 - [Testing](#testing)
 - [Google Calendar (and any other calendar)](#google-calendar-and-any-other-calendar)
+- [Privacy](#privacy)
 - [Support](#support)
 - [License](#license)
 
@@ -70,7 +71,7 @@ brew install --cask roypadina/tap/meetalert
 - **Travel-lead alerts** for meetings with a physical address — one extra early alert to account for getting there. It sends one high-priority push and never rings: no urgent, no escalation, as long as a later alert follows it. Plain "Google Meet" and "Google Meet (instructions in description)" location labels don't trigger travel alerts; physical locations still do, even when the event also has a video-call link.
 - Per-calendar checklist, all-day filtering, and keyword-based ignore list.
 - Menu-bar countdown to your next meeting (or time left in the one you're in), with the icon itself carrying the state — plain calendar when nothing's close, a clock inside 2 hours, a badged clock inside 3 minutes, a filled clock while a meeting runs, a warning triangle if something needs attention. Short on space? **Settings → Menu Bar** trims the text to the time only, or to a minimal countdown (`12m`, `1h`) — with one choice for the built-in display alone and another for when an external display is connected. Opens at login if you choose, and re-scans immediately on wake. A **Current Alert** section in the menu has Join / Snooze / Dismiss, VoiceOver announces each alert, and `meetalert://settings|snooze|dismiss` is there for Shortcuts and Raycast.
-- Ad-hoc signed, un-notarized, no analytics, no network calls besides the ntfy push you configure and the update check: MeetAlert asks once (on its second launch) whether to check for updates automatically; with your yes it checks once a day by downloading the release feed from GitHub, which sends nothing about you.
+- Ad-hoc signed, un-notarized. Network calls: the ntfy push you configure, the update check, one anonymous usage report a day (you can turn it off; see [Privacy](#privacy)), and a bug report or feature request when you send one. MeetAlert asks once (on its second launch) whether to check for updates automatically; with your yes it checks once a day by downloading the release feed from GitHub, which sends nothing about you.
 
 ## Install
 
@@ -372,11 +373,30 @@ whatever lag remains.
 
 ## Feature requests and contributions
 
-Have an idea for MeetAlert? [Request a feature](https://github.com/roypadina/MeetAlert/issues/new?template=feature_request.yml) and say what you're trying to do; that matters more than the exact feature. Found a bug? [Report it](https://github.com/roypadina/MeetAlert/issues/new?template=bug_report.yml).
+The quickest way is from the app: **Report a Bug…** or **Request a Feature…** in the MeetAlert menu. No GitHub account needed; your report becomes a public GitHub issue, so leave out anything private.
+
+Or on GitHub: have an idea for MeetAlert? [Request a feature](https://github.com/roypadina/MeetAlert/issues/new?template=feature_request.yml) and say what you're trying to do; that matters more than the exact feature. Found a bug? [Report it](https://github.com/roypadina/MeetAlert/issues/new?template=bug_report.yml).
 
 Code is welcome too: small, focused pull requests, and an issue first for anything bigger. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Tipped on [Ko-fi](https://ko-fi.com/roypadina)? Add your Ko-fi name to the request and it goes to the front of my queue. It's a thank-you, not a purchase: no promise on what ships or when.
+
+## Privacy
+
+MeetAlert never sends your meetings, calendars, ntfy topic or anything that identifies you.
+
+**Usage data (on by default).** Once a day MeetAlert sends one anonymous report, so I can see which versions and features are used and what to fix next. It holds:
+
+- a random ID made on your Mac (not tied to you, your Mac or your Apple ID), the day, the app version and build, the macOS major version (for example 27), Apple Silicon or Intel, and your language;
+- how long ago MeetAlert was installed, in ranges (0, 1, 2–7, 8–30, 31–90, 91+ days);
+- which features are on: booleans and choices only, such as phone push on/off, the alert style per case and the menu-bar mode ([the full list](Sources/MeetAlert/Store.swift), `usageSettings()`);
+- counts since the last report, such as alerts shown, snoozes and phone pushes.
+
+The complete list of fields is one function: `UsageData.report` in [UsageData.swift](Sources/MeetAlert/UsageData.swift). The report goes through a small relay I run on Cloudflare to [TelemetryDeck](https://telemetrydeck.com) (EU-hosted, built for privacy). Neither stores your IP address. The first report waits at least 24 hours after you install or update to a version that has the switch.
+
+**Turn it off:** Settings → Alerts → Usage Data, or `defaults write com.roy.meetalert usageDataEnabled -bool false`. Off deletes the random ID and any counts not yet sent, and nothing more is sent.
+
+**Bug reports and feature requests** you send from the app go through the same relay and become public GitHub issues. They hold what you type and, only if you tick the boxes, the app and macOS version and the recent app log with your ntfy topic hidden. Source builds (without the release relay) open GitHub in your browser instead and send nothing.
 
 ## More Mac apps by Roy
 

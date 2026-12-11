@@ -15,6 +15,7 @@ struct FeedbackApp {
     /// source builds never post to the maintainer's relay. Empty = no relay: browser fallback, no usage data.
     var compiledEndpoint = Bundle.main.object(forInfoDictionaryKey: "FeedbackEndpoint") as? String ?? ""
     var diagnostics: () -> [String] = { [] }  // app-specific, non-identifying (permission states, feature on/off)
+    var recentLog: () -> [String] = { [] }  // last lines of the app's own log, already redacted; opt-in per bug report
     var present: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
 
     /// Dev override (`defaults write <bundle> feedbackEndpoint http://127.0.0.1:8787`), loopback only.
@@ -110,13 +111,13 @@ enum FeedbackClient {
     }
 
     static func send(_ app: FeedbackApp, kind: FeedbackKind, title: String, details: String,
-                     diagnostics: [String]?, openedSeconds: Int) async -> Result<Sent, Failure> {
+                     diagnostics: [String]?, log: [String]?, openedSeconds: Int) async -> Result<Sent, Failure> {
         guard let url = URL(string: app.endpoint)?.appendingPathComponent("v1/issue") else { return .failure(.server) }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: Any] = ["app": app.slug, "kind": kind.rawValue, "title": title, "details": details,
-                                   "diagnostics": diagnostics ?? [], "openedSeconds": openedSeconds,
+                                   "diagnostics": diagnostics ?? [], "log": log ?? [], "openedSeconds": openedSeconds,
                                    "website": ""]  // honeypot: always empty from the app; bots fill it
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         guard let (data, response) = try? await URLSession.shared.data(for: request),
@@ -130,9 +131,11 @@ enum FeedbackClient {
 
     /// GitHub's own issue form, prefilled (the person needs a GitHub account there). Field ids come from the
     /// repo's .github/ISSUE_TEMPLATE files; details are cut to keep the URL well under GitHub's limit.
-    static func githubURL(_ app: FeedbackApp, kind: FeedbackKind, title: String, details: String, diagnostics: [String]?) -> URL {
+    static func githubURL(_ app: FeedbackApp, kind: FeedbackKind, title: String, details: String, diagnostics: [String]?,
+                          log: [String]? = nil) -> URL {
         var text = String(details.prefix(3000))
         if let diagnostics, !diagnostics.isEmpty { text += "\n\n" + diagnostics.joined(separator: "\n") }
+        if let log, !log.isEmpty { text += "\n\n```\n" + log.suffix(10).joined(separator: "\n") + "\n```" }  // the URL has room for ~10
         var c = URLComponents(string: "https://github.com/\(app.repo)/issues/new")!
         c.queryItems = [URLQueryItem(name: "template", value: kind == .bug ? app.bugTemplate : app.featureTemplate),
                         URLQueryItem(name: "title", value: title),
@@ -187,6 +190,7 @@ final class FeedbackFormModel {
     var title = ""
     var details = ""
     var includeDiagnostics = true
+    var includeLog = false  // off by default: even redacted, a log says when you had meetings
     var phase = Phase.editing
     var close: () -> Void = {}
     private let opened = Date()
@@ -205,6 +209,8 @@ final class FeedbackFormModel {
     var hasRelay: Bool { !app.endpoint.isEmpty }
     static let titleLimit = 120, detailsLimit = 4000  // same caps as the relay
     var diagnostics: [String] { FeedbackClient.diagnostics(app) }
+    var log: [String] { app.recentLog() }
+    private var attachedLog: [String]? { kind == .bug && includeLog ? log : nil }
     var canSend: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && phase != .sending
@@ -216,10 +222,11 @@ final class FeedbackFormModel {
         phase = .sending
         let (kind, title, details) = (kind, title.trimmingCharacters(in: .whitespacesAndNewlines), details)
         let diagnostics = includeDiagnostics ? diagnostics : nil
+        let log = attachedLog
         let seconds = Int(Date().timeIntervalSince(opened))
         Task {
             switch await FeedbackClient.send(app, kind: kind, title: title, details: details,
-                                             diagnostics: diagnostics, openedSeconds: seconds) {
+                                             diagnostics: diagnostics, log: log, openedSeconds: seconds) {
             case .success(let sent):
                 phase = .sent(sent.number, sent.url)
                 UsageData.count("feedback_\(kind.rawValue)_sent")
@@ -231,7 +238,7 @@ final class FeedbackFormModel {
 
     func openOnGitHub() {
         NSWorkspace.shared.open(FeedbackClient.githubURL(app, kind: kind, title: title, details: details,
-                                                         diagnostics: includeDiagnostics ? diagnostics : nil))
+                                                         diagnostics: includeDiagnostics ? diagnostics : nil, log: attachedLog))
         UsageData.count("feedback_\(kind.rawValue)_github")
         Self.draft = nil
         title = ""
@@ -295,6 +302,25 @@ struct FeedbackForm: View {
                 }
             }
             .toggleStyle(.checkbox)
+            if model.kind == .bug, !model.log.isEmpty {
+                Toggle(isOn: $model.includeLog) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Include the recent app log (\(model.log.count) lines)")
+                        Text("Times and results of recent sends. Private parts are hidden.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.checkbox)
+                if model.includeLog {
+                    DisclosureGroup("Show What's Attached") {
+                        ScrollView {
+                            Text(model.log.joined(separator: "\n")).font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(height: 90)
+                    }
+                    .font(.callout)
+                }
+            }
             Label(model.hasRelay ? "This becomes a public issue on GitHub. No GitHub account needed. Leave out names and anything private."
                                  : "This opens GitHub's issue form in your browser, filled in. Leave out names and anything private.",
                   systemImage: "globe")

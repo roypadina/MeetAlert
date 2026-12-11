@@ -168,6 +168,8 @@ struct AlertsTab: View {
                 Section {
                     Toggle("Share anonymous usage data", isOn: $usageData)
                         .onChange(of: usageData) { _, on in UsageData.enabled = on }
+                } header: {
+                    Text("Usage Data")
                 } footer: {
                     Text("Once a day: app version, macOS version, which features are on and counts such as alerts shown, with a random ID that isn't tied to you or your Mac. Never meeting titles, calendars or ntfy topics. Turning this off deletes the ID.").formFooter()
                 }

@@ -50,6 +50,11 @@ final class FeedbackPromptTests: XCTestCase {
         XCTAssertEqual(p.feedbackPrompt, FeedbackPromptState())
     }
 
+    func testLogLinesHideTheTopic() {
+        let line = "2026-12-10T09:29:19Z ntfy event=20261210-112919-27b7 topic=my-secret-topic http=200 id=dIhMi84j5BIL"
+        XCTAssertEqual(Ntfy.redact(line), "2026-12-10T09:29:19Z ntfy event=20261210-112919-27b7 topic=<hidden> http=200 id=dIhMi84j5BIL")
+    }
+
     func testGitHubFallbackPrefillsTheTemplateField() {
         let app = FeedbackApp(name: "MeetAlert", slug: "meetalert", repo: "roypadina/MeetAlert")
         let url = FeedbackClient.githubURL(app, kind: .feature, title: "Zoom & Meet", details: "x", diagnostics: ["v1"])

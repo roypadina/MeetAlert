@@ -20,6 +20,7 @@ struct MeetAlertApp: App {
                     ["Calendar access: \(store.calendarAccessDenied ? "denied" : "granted")",
                      "Phone push: \(store.config.ntfyTopic.isEmpty ? "off" : "on")"]
                 },
+                recentLog: { Ntfy.recentLog() },
                 present: { AccessoryWindows.shared.show($0) })
             UsageData.slug = "meetalert"
             UsageData.endpoint = { FeedbackWindow.app.endpoint }
