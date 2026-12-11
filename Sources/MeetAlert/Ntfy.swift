@@ -261,6 +261,17 @@ enum Ntfy {
         return (http.statusCode, id)
     }
 
+    /// The last lines of MeetAlert.log for a bug report, with the topic hidden (it is the key to the phone's pushes).
+    static func recentLog(lines: Int = 30) -> [String] {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MeetAlert.log")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").suffix(lines).map { redact(String($0)) }
+    }
+
+    static func redact(_ line: String) -> String {
+        line.replacingOccurrences(of: #"topic=\S+"#, with: "topic=<hidden>", options: .regularExpression)
+    }
+
     /// One line per send, same event id as the message footer. Never the token.
     private static func log(event: String, topic: String, result: (status: Int?, id: String)) {
         let line = "\(Date().formatted(.iso8601)) ntfy event=\(event) topic=\(topic) http=\(result.status.map(String.init) ?? "timeout") id=\(result.id)\n"

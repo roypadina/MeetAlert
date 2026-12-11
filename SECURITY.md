@@ -21,4 +21,5 @@ and the report disclosed, with credit unless you prefer otherwise.
   bug; see [ntfy setup](README.md#ntfy-setup) for picking a topic that isn't guessable, or
   self-host for real access control.
 - MeetAlert requests no elevated privileges. Relevant local APIs: EventKit (calendar read),
-  `SMAppService` (login item registration), and outbound HTTPS to the ntfy server you configure.
+  `SMAppService` (login item registration), and outbound HTTPS to the ntfy server you configure, the update feed on GitHub,
+  and in release builds the feedback/usage relay (see README, Privacy).

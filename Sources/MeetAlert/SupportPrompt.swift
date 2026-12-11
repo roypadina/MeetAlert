@@ -327,7 +327,7 @@ struct SupportPromptView: View {
                 Button("Ask me in 2 weeks") { answer(.snooze) }.buttonStyle(SupportButtonStyle())
                 Button("Nope, don't ask again") { answer(.never) }.buttonStyle(SupportButtonStyle())
             }
-            Text("I only ask after a meeting ends — at most 3× a year.")
+            Text("I only ask after a meeting ends — at most 3× a year for a tip.")
                 .font(.system(size: 10.5)).foregroundStyle(.secondary)
                 .padding(.top, 3)
         }

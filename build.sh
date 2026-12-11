@@ -6,6 +6,12 @@ BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
 APP=build/MeetAlert.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/Info.plist"
+# Relay for Report a Bug + usage data: release builds only, never committed, so forks and source builds post nowhere.
+if [ -n "${FEEDBACK_ENDPOINT:-}" ]; then
+  case "$FEEDBACK_ENDPOINT" in https://*) ;; *) echo "FEEDBACK_ENDPOINT must start with https://" >&2; exit 1;; esac
+  /usr/libexec/PlistBuddy -c "Add :FeedbackEndpoint string '$FEEDBACK_ENDPOINT'" "$APP/Contents/Info.plist"
+fi
+echo "FeedbackEndpoint: ${FEEDBACK_ENDPOINT:-none (reports open GitHub in the browser, no usage data)}"
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"  # macOS 14/15 icon (CFBundleIconFile)
 # macOS 26+ icon with Dark/Clear/Tinted looks, once an Icon Composer AppIcon.icon exists (needs Xcode 26+ actool).
 if [ -d AppIcon.icon ]; then

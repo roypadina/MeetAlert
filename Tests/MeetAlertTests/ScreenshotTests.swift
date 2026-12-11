@@ -164,4 +164,32 @@ final class ScreenshotTests: XCTestCase {
         try png(AlertsTab(store: store), size: CGSize(width: 520, height: 480), name: "settings-alerts")
         try png(PhoneTab(store: store), size: CGSize(width: 520, height: 400), name: "settings-phone")
     }
+
+    /// Review renders of the feedback card and form: `RENDER_FEEDBACK=1 MEETALERT_TEST=1 swift test --filter ScreenshotTests`
+    /// → build/feedback/*.png (gitignored).
+    func testRenderFeedback() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["RENDER_FEEDBACK"] == "1", "dev-only")
+        let dir = Self.repo.appendingPathComponent("build/feedback")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let app = FeedbackApp(name: "MeetAlert", slug: "meetalert", repo: "roypadina/MeetAlert", compiledEndpoint: "http://127.0.0.1:8787",
+                              diagnostics: { ["Calendar access: granted", "Phone push: on"] },
+                              supporterNote: "Tipped on Ko-fi? Add your Ko-fi name and your request goes to the front of my queue.")
+        for dark in [false, true] {
+            let mode = dark ? "dark" : "light"
+            let card = FeedbackCardView(appName: "MeetAlert", accent: Theme.calm, onAccent: Theme.onSignal)
+            try png(card.background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 396, height: 250), name: "card-\(mode)", dark: dark, dir: dir)
+            for kind in FeedbackKind.allCases {
+                let model = FeedbackFormModel(app: app, kind: kind)
+                if kind == .bug { model.title = "Alert didn't show for a Teams meeting"; model.details = "The 3-minute alert never appeared." }
+                try png(FeedbackForm(model: model).background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 500, height: 470),
+                        name: "form-\(kind.rawValue)-\(mode)", dark: dark, dir: dir)
+            }
+            let sent = FeedbackFormModel(app: app, kind: .bug)
+            sent.phase = .sent(42, URL(string: "https://github.com/roypadina/MeetAlert/issues/42")!)
+            try png(FeedbackForm(model: sent).background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 500, height: 220), name: "form-sent-\(mode)", dark: dark, dir: dir)
+            let failed = FeedbackFormModel(app: app, kind: .bug)
+            failed.title = "Crash on wake"; failed.details = "x"; failed.phase = .failed(.offline)
+            try png(FeedbackForm(model: failed).background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 500, height: 510), name: "form-failed-\(mode)", dark: dark, dir: dir)
+        }
+    }
 }
