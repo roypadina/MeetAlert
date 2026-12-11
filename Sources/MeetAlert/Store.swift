@@ -3,6 +3,7 @@ import CoreGraphics
 import EventKit
 import Foundation
 import Observation
+import ServiceManagement
 
 // Private API, no public header. @_silgen_name would hard-link the symbol at load time — if it
 // ever vanishes from a future macOS, the WHOLE APP fails to launch. Resolve it lazily via dlsym
@@ -204,6 +205,7 @@ final class Store {
         var installDate: Date?  // first launch with the support prompt; gates its first ask
         var meetingsCaught = 0  // lifetime meeting occurrences MeetAlert alerted for (the prompt's {n})
         var supportPrompt = SupportPromptState()
+        var feedbackPrompt = FeedbackPromptState()
 
         init() {}
 
@@ -222,6 +224,7 @@ final class Store {
             installDate = try c.decodeIfPresent(Date.self, forKey: .installDate)
             meetingsCaught = try c.decodeIfPresent(Int.self, forKey: .meetingsCaught) ?? 0
             supportPrompt = try c.decodeIfPresent(SupportPromptState.self, forKey: .supportPrompt) ?? SupportPromptState()
+            feedbackPrompt = try c.decodeIfPresent(FeedbackPromptState.self, forKey: .feedbackPrompt) ?? FeedbackPromptState()
         }
     }
 
@@ -245,6 +248,7 @@ final class Store {
     var presentPanelForTesting: ((String) -> Void)?  // tests record presented alertKeys instead of opening windows
     var lastPushFailed = false  // last ntfy publish attempt (with a topic configured) didn't succeed
     var supportPromptShowing = false  // mirrored in the status menu: the card never takes keyboard focus
+    var feedbackCardShowing = false  // same, for the "tell me what's missing" card
 
     private let testMode = ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1"
     @ObservationIgnored private lazy var ekStore = EKEventStore()  // never touched in test mode
@@ -308,6 +312,7 @@ final class Store {
                 self.lastWake = Date()
                 // A card left up across sleep would greet the user on wake: count it as "Ask me in 2 weeks".
                 if self.supportPromptShowing { SupportPanel.respond(.snooze); SupportPanel.close() }
+                if self.feedbackCardShowing { FeedbackCardPanel.answer(.notNow) }
                 self.tick()
             }
         }
@@ -366,6 +371,37 @@ final class Store {
         for m in list { processAlerts(m, now: now) }
         sendMorningAgenda()
         maybeShowSupportPrompt(visible, now: now)
+        UsageData.sendIfDue(installDate: persisted.installDate, settings: usageSettings())
+    }
+
+    /// Settings snapshot for the daily usage report: booleans, enums and buckets only. Never the ntfy
+    /// server/topic, keywords, calendar names or ids.
+    func usageSettings() -> [String: String] {
+        let c = config
+        return [
+            "alertTimes": UsageData.bucket(c.alertMinutesBefore.count),
+            "lateNag": String(c.alertMinutesBefore.contains { $0 < 0 }),
+            "autoDismiss": c.autoDismiss.rawValue,
+            "phonePush": String(!c.ntfyTopic.isEmpty),
+            "phoneSelfHosted": String(!c.ntfyTopic.isEmpty && c.ntfyServer != "https://ntfy.sh"),
+            "phoneToken": String(!c.ntfyToken.isEmpty),
+            "phoneFallback": String(!c.ntfyFallbackURL.isEmpty),
+            "urgentAtDesk": String(c.urgentAtDesk),
+            "escalationDefault": String(c.escalationSeconds == 120 && c.escalationRepeats == 3),
+            "agenda": String(c.agendaTime != nil),
+            "ignoreAllDay": String(c.ignoreAllDay),
+            "ignoreKeywords": UsageData.bucket(c.ignoreKeywords.count),
+            "ignoredSeries": UsageData.bucket(persisted.ignoredSeriesIds.count),
+            "allCalendars": String(c.calendarIds == nil),
+            "calendarAccess": String(!calendarAccessDenied),
+            "styleUpcoming": c.alertStyle(for: .upcoming).rawValue,
+            "styleStarted": c.alertStyle(for: .started).rawValue,
+            "styleUnanswered": c.alertStyle(for: .unanswered).rawValue,
+            "groupAlwaysExpanded": String(c.groupAlwaysExpanded),
+            "menuBarBuiltIn": c.menuBarModeBuiltIn.rawValue,
+            "menuBarExternal": c.menuBarModeExternal.rawValue,
+            "launchAtLogin": String(SMAppService.mainApp.status == .enabled),
+        ]
     }
 
     static var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
@@ -384,13 +420,40 @@ final class Store {
         supportPromptAfter = nil  // one try per meeting end
         // In a meeting, or one starts within 15 min: skip; the next alerted meeting's end tries again.
         guard !visible.contains(where: { $0.start <= now.addingTimeInterval(15 * 60) }),
-              let installDate = persisted.installDate,
-              persisted.supportPrompt.mayAsk(now: now, installDate: installDate,
-                                              meetingsCaught: persisted.meetingsCaught, appVersion: Self.appVersion)
+              let installDate = persisted.installDate else { return }
+        // Feedback card first (it asks for words, not money); the two cards stay ≥ 14 days apart.
+        if persisted.feedbackPrompt.mayAsk(now: now, installDate: installDate, uses: persisted.meetingsCaught,
+                                           otherCardShownAt: persisted.supportPrompt.shownAt.max()) {
+            persisted.feedbackPrompt.recordShown(now)
+            saveState()
+            return presentFeedbackCard()
+        }
+        if let feedbackShown = persisted.feedbackPrompt.shownAt.max(), now < feedbackShown.addingTimeInterval(14 * 86400) { return }
+        guard persisted.supportPrompt.mayAsk(now: now, installDate: installDate,
+                                             meetingsCaught: persisted.meetingsCaught, appVersion: Self.appVersion)
         else { return }
         persisted.supportPrompt.recordShown(now)
         saveState()
         presentSupportPrompt()
+    }
+
+    /// `record: false` = the ⌥ menu preview: the real card, but the ask bookkeeping stays untouched.
+    func presentFeedbackCard(record: Bool = true) {
+        guard !feedbackCardShowing, !supportPromptShowing else { return }
+        feedbackCardShowing = true
+        FeedbackCardPanel.show(appName: "MeetAlert", accent: Theme.calm, onAccent: Theme.onSignal, hasRelay: !FeedbackWindow.app.endpoint.isEmpty,
+                               giveUp: { SupportPanel.idleSeconds() > 120 || SupportPanel.micInUse() },
+                               onAnswer: { [weak self] answer in self?.answerFeedbackCard(answer, record: record) },
+                               onClosed: { [weak self] in self?.feedbackCardShowing = false })
+    }
+
+    private func answerFeedbackCard(_ answer: FeedbackPromptState.Answer, record: Bool) {
+        if case .report(let kind) = answer { FeedbackWindow.show(kind) }
+        guard record else { return }
+        let name = switch answer { case .report: "feedbackCard_report"; case .notNow: "feedbackCard_notNow"; case .never: "feedbackCard_never" }
+        UsageData.count(name)
+        persisted.feedbackPrompt.record(answer, now: Date())
+        saveState()
     }
 
     /// `record: false` = the ⌥ menu preview: shows the real card but never touches the ask bookkeeping.
@@ -405,6 +468,8 @@ final class Store {
     private func answerSupportPrompt(_ answer: SupportPromptState.Answer, record: Bool) {
         if answer == .support { NSWorkspace.shared.open(AboutInfo.kofi) }
         guard record else { return }
+        let name = switch answer { case .support: "supportCard_tip"; case .snooze: "supportCard_snooze"; case .never: "supportCard_never" }
+        UsageData.count(name)
         persisted.supportPrompt.record(answer, now: Date(), appVersion: Self.appVersion)
         saveState()
     }
@@ -437,7 +502,10 @@ final class Store {
         // Missed meeting (closed unanswered): no Ko-fi card right after it; a later meeting's chance stays.
         if showingAlerts.contains(where: { $0.meeting.key == meeting.key }),
            let after = supportPromptAfter, after <= meeting.end.addingTimeInterval(2 * 60) { supportPromptAfter = nil }
-        if hasPending || hasFired { ack(dismissed, onMac: false) }
+        if hasPending || hasFired {
+            if hasPending { UsageData.count("autoDismissed") }
+            ack(dismissed, onMac: false)
+        }
         return true
     }
 
@@ -765,6 +833,8 @@ final class Store {
     private func fire(_ m: Meeting, alertKey: String) {
         // A support card still unanswered when the next alert fires counts as "Ask me in 2 weeks".
         if supportPromptShowing { SupportPanel.respond(.snooze); SupportPanel.close() }
+        if feedbackCardShowing { FeedbackCardPanel.answer(.notNow) }
+        UsageData.count("alerts")
         let token = Self.hashToken(alertKey)
         if testMode { emit("fired \(token)") }
         let away = isAway()
@@ -797,6 +867,7 @@ final class Store {
                     let ok = await Ntfy.urgent(m, token: token, cfg: cfg, test: testMode,
                                                 attempt: attempt + 1, of: maxUrgent)
                     await MainActor.run {
+                        UsageData.count(ok ? "escalations" : "pushFailed")
                         self.lastPushFailed = !ok
                         if ok, !self.persisted.alertedKeys.contains("\(m.key)@dismissed") { self.lastUrgentPush[m.key] = Date() }
                         AlertPanel.escalated(key: alertKey)  // desktop panel says "phone alerted" too
@@ -810,6 +881,7 @@ final class Store {
             let urgent = (away || cfg.urgentAtDesk) && quietUntil == nil
             let ok = await Ntfy.alert(m, token: token, cfg: cfg, test: testMode, priority: urgent ? "urgent" : "high")
             await MainActor.run {
+                if !cfg.ntfyTopic.isEmpty { UsageData.count(ok ? "pushes" : "pushFailed") }
                 self.lastPushFailed = !ok
                 if ok, urgent, !self.persisted.alertedKeys.contains("\(m.key)@dismissed") { self.lastUrgentPush[m.key] = Date() }
             }
@@ -881,6 +953,7 @@ final class Store {
     func ack(_ key: String, onMac: Bool = true) {
         guard let at = key.lastIndex(of: "@") else { return stopAlert(key) }
         let meetingKey = String(key[..<at])
+        if !key.hasSuffix("@dismissed") { UsageData.count(onMac ? "answeredMac" : "answeredPhone") }
         if onMac { quietPhone(meetingKey, body: "meetack \(Self.hashToken(key))") }
         lastUrgentPush[meetingKey] = nil
         stopAlerts(for: meetingKey)
@@ -899,6 +972,7 @@ final class Store {
 
     func snooze(_ m: Meeting, alertKey: String, minutes: Int, onMac: Bool = true) {
         if onMac { quietPhone(m.key, body: "meetsnooze \(Self.hashToken(alertKey))") }
+        UsageData.count(onMac ? "snoozedMac" : "snoozedPhone")
         stopAlert(alertKey)
         let now = Date()
         let requested = now.addingTimeInterval(Double(minutes * 60))
@@ -908,6 +982,7 @@ final class Store {
 
     func snoozeUntilStart(_ m: Meeting, alertKey: String) {
         quietPhone(m.key, body: "meetsnooze \(Self.hashToken(alertKey))")
+        UsageData.count("snoozedMac")
         stopAlert(alertKey)
         guard m.start > Date() else { return }  // already started — "until start" would be the past; stopping is enough
         persisted.snoozedUntil[alertKey] = m.start

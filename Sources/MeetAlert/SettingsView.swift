@@ -108,6 +108,7 @@ struct AlertsTab: View {
     @State private var alertMinutesText = ""
     @State private var alertMinutesError: String?
     @FocusState private var alertMinutesFocused: Bool
+    @State private var usageData = UsageData.enabled
 
     var body: some View {
         Form {
@@ -163,9 +164,17 @@ struct AlertsTab: View {
             } header: {
                 Text("Timing")
             }
+            if !UsageData.endpoint().isEmpty {  // builds without a relay send nothing, so no switch either
+                Section {
+                    Toggle("Share anonymous usage data", isOn: $usageData)
+                        .onChange(of: usageData) { _, on in UsageData.enabled = on }
+                } footer: {
+                    Text("Once a day: app version, macOS version, which features are on and counts such as alerts shown, with a random ID that isn't tied to you or your Mac. Never meeting titles, calendars or ntfy topics. Turning this off deletes the ID.").formFooter()
+                }
+            }
         }
         .formStyle(.grouped)
-        .onAppear { alertMinutesText = formattedAlertMinutes }
+        .onAppear { alertMinutesText = formattedAlertMinutes; usageData = UsageData.enabled }
         .onChange(of: alertMinutesFocused) { _, focused in
             if !focused { commitAlertMinutes() }
         }

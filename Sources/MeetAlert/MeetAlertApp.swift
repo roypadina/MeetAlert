@@ -13,7 +13,19 @@ struct MeetAlertApp: App {
         let store = Store()
         self.store = store
         SettingsWindow.shared.store = store
-        Task { @MainActor in store.start() }
+        Task { @MainActor in
+            FeedbackWindow.app = FeedbackApp(
+                name: "MeetAlert", slug: "meetalert", repo: "roypadina/MeetAlert",
+                diagnostics: {
+                    ["Calendar access: \(store.calendarAccessDenied ? "denied" : "granted")",
+                     "Phone push: \(store.config.ntfyTopic.isEmpty ? "off" : "on")"]
+                },
+                present: { AccessoryWindows.shared.show($0) })
+            UsageData.slug = "meetalert"
+            UsageData.endpoint = { FeedbackWindow.app.endpoint }
+            if ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1" { UsageData.blocked = true }
+            store.start()
+        }
     }
 
     var body: some Scene {
@@ -91,6 +103,15 @@ private struct MenuContent: View {
             }
             Divider()
         }
+        if store.feedbackCardShowing {  // the feedback card is mouse-only; same four answers here
+            Section("Feedback for MeetAlert") {
+                Button("Report a Bug…") { FeedbackCardPanel.answer(.report(.bug)) }
+                Button("Request a Feature…") { FeedbackCardPanel.answer(.report(.feature)) }
+                Button("Not Now") { FeedbackCardPanel.answer(.notNow) }
+                Button("Don't Ask Again") { FeedbackCardPanel.answer(.never) }
+            }
+            Divider()
+        }
         if store.supportPromptShowing {  // the receipt card is mouse-only; same three answers here
             Section("Support MeetAlert") {
                 Button("Tip a Coffee on Ko-fi ☕") { SupportPanel.respond(.support); SupportPanel.close() }
@@ -145,6 +166,16 @@ private struct MenuContent: View {
         Button(Updates.menuTitle) { Updates.check() }
         Button("Settings…") { SettingsWindow.shared.show() }.keyboardShortcut(",")
         Button("Edit Config File…") { NSWorkspace.shared.open(Store.configURL) }
+        Divider()
+        if #available(macOS 15, *) {  // hold ⌥: preview the feedback card without recording an ask
+            Button(FeedbackKind.bug.menuTitle) { FeedbackWindow.show(.bug) }
+                .modifierKeyAlternate(.option) {
+                    Button("Show Feedback Prompt Now") { store.presentFeedbackCard(record: false) }
+                }
+        } else {
+            Button(FeedbackKind.bug.menuTitle) { FeedbackWindow.show(.bug) }
+        }
+        Button(FeedbackKind.feature.menuTitle) { FeedbackWindow.show(.feature) }
         Divider()
         Button("About MeetAlert") { AboutWindow.show() }
         Button("Welcome Guide…") { WelcomeWindow.show() }
