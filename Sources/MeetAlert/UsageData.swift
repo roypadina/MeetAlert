@@ -21,7 +21,8 @@ enum UsageData {
     private static var retryAfter = Date.distantPast
 
     static var enabled: Bool {
-        get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+        // bool(forKey:) also reads `defaults write … usageDataEnabled NO` (a string) as off.
+        get { UserDefaults.standard.object(forKey: enabledKey) == nil || UserDefaults.standard.bool(forKey: enabledKey) }
         set {
             UserDefaults.standard.set(newValue, forKey: enabledKey)
             // Off: the id and pending counts go, nothing is sent, not even an "opted out" event. On again = a new id.
@@ -38,7 +39,31 @@ enum UsageData {
     }
 
     /// Off, blocked or no endpoint (public source builds): no switch in Settings, no id, nothing counted or sent.
-    static var active: Bool { enabled && !blocked && !endpoint().isEmpty }
+    static var active: Bool {
+        guard enabled else {  // turned off with `defaults`, not the switch: purge here too
+            if UserDefaults.standard.object(forKey: installKey) != nil { enabled = false }
+            return false
+        }
+        return !blocked && !endpoint().isEmpty
+    }
+
+    /// No cookies, cache or system User-Agent/Accept-Language (they carry the OS build and every preferred language).
+    nonisolated static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpCookieAcceptPolicy = .never
+        c.httpShouldSetCookies = false
+        c.urlCache = nil
+        return URLSession(configuration: c)
+    }()
+
+    nonisolated static func post(_ url: URL, slug: String) -> URLRequest {
+        var r = URLRequest(url: url, timeoutInterval: 20)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue(slug, forHTTPHeaderField: "User-Agent")
+        r.setValue("en", forHTTPHeaderField: "Accept-Language")
+        return r
+    }
 
     /// One more of something (an alert shown, a snooze). Kept locally until the next daily report.
     static func count(_ name: String, by n: Int = 1) {
@@ -63,12 +88,10 @@ enum UsageData {
         let report = report(installDate: installDate, settings: settings(), counts: counts, now: now)
         guard let body = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]) else { return }
         retryAfter = now.addingTimeInterval(3600)  // also blocks a second send while this one is in flight
-        var request = URLRequest(url: target, timeoutInterval: 20)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var request = post(target, slug: slug)
         request.httpBody = body
         Task {
-            guard let (_, response) = try? await URLSession.shared.data(for: request),
+            guard let (_, response) = try? await session.data(for: request),
                   let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status), enabled else { return }
             // Subtract what was sent, keeping anything counted while the request was out.
             var now = UserDefaults.standard.dictionary(forKey: countsKey) as? [String: Int] ?? [:]

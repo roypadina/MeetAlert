@@ -55,6 +55,13 @@ final class FeedbackPromptTests: XCTestCase {
         XCTAssertEqual(Ntfy.redact(line), "2026-12-10T09:29:19Z ntfy event=20261210-112919-27b7 topic=<hidden> http=200 id=dIhMi84j5BIL")
     }
 
+    func testGitHubFallbackStaysShortForHebrewAndEmoji() {
+        let app = FeedbackApp(name: "MeetAlert", slug: "meetalert", repo: "roypadina/MeetAlert")
+        let url = FeedbackClient.githubURL(app, kind: .bug, title: "באג", details: String(repeating: "התראה 🔔 ", count: 600), diagnostics: ["v1"])
+        XCTAssertLessThanOrEqual(url.absoluteString.utf8.count, 6000)
+        XCTAssertTrue(url.absoluteString.contains("what-happened="))
+    }
+
     func testGitHubFallbackPrefillsTheTemplateField() {
         let app = FeedbackApp(name: "MeetAlert", slug: "meetalert", repo: "roypadina/MeetAlert")
         let url = FeedbackClient.githubURL(app, kind: .feature, title: "Zoom & Meet", details: "x", diagnostics: ["v1"])

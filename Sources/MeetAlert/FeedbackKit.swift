@@ -31,8 +31,8 @@ enum FeedbackKind: String, Codable, CaseIterable {
 
     var menuTitle: String { self == .bug ? "Report a Bug…" : "Request a Feature…" }
     var intro: String {
-        self == .bug ? "Something not working as it should? Describe it and I'll look into it, usually within a day or two."
-                     : "Missing something? Describe what you're trying to do. Good ideas often ship within days."
+        self == .bug ? "Something not working as it should? Describe it and I'll look into it."
+                     : "Missing something? Describe what you're trying to do. Good ideas usually ship fast."
     }
     var titlePrompt: String { self == .bug ? "Short summary, like “Alert didn't show for Zoom meetings”" : "Short summary of the idea" }
     var detailsPrompt: String {
@@ -113,14 +113,12 @@ enum FeedbackClient {
     static func send(_ app: FeedbackApp, kind: FeedbackKind, title: String, details: String,
                      diagnostics: [String]?, log: [String]?, openedSeconds: Int) async -> Result<Sent, Failure> {
         guard let url = URL(string: app.endpoint)?.appendingPathComponent("v1/issue") else { return .failure(.server) }
-        var request = URLRequest(url: url, timeoutInterval: 20)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var request = UsageData.post(url, slug: app.slug)
         let body: [String: Any] = ["app": app.slug, "kind": kind.rawValue, "title": title, "details": details,
                                    "diagnostics": diagnostics ?? [], "log": log ?? [], "openedSeconds": openedSeconds,
                                    "website": ""]  // honeypot: always empty from the app; bots fill it
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await UsageData.session.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return .failure(.offline) }
         if status == 429 { return .failure(.busy) }
         // The response is a trust boundary: only ever open a github.com issue link from it.
@@ -137,9 +135,14 @@ enum FeedbackClient {
         if let diagnostics, !diagnostics.isEmpty { text += "\n\n" + diagnostics.joined(separator: "\n") }
         if let log, !log.isEmpty { text += "\n\n```\n" + log.suffix(10).joined(separator: "\n") + "\n```" }  // the URL has room for ~10
         var c = URLComponents(string: "https://github.com/\(app.repo)/issues/new")!
-        c.queryItems = [URLQueryItem(name: "template", value: kind == .bug ? app.bugTemplate : app.featureTemplate),
-                        URLQueryItem(name: "title", value: title),
-                        URLQueryItem(name: kind == .bug ? app.bugField : app.featureField, value: text)]
+        // Cut by encoded length, not characters: Hebrew is 6 URL bytes per letter, an emoji 12.
+        repeat {
+            c.queryItems = [URLQueryItem(name: "template", value: kind == .bug ? app.bugTemplate : app.featureTemplate),
+                            URLQueryItem(name: "title", value: String(title.prefix(120))),
+                            URLQueryItem(name: kind == .bug ? app.bugField : app.featureField, value: text)]
+            if c.url!.absoluteString.utf8.count <= 6000 { break }
+            text = String(text.dropLast(max(1, text.count / 10)))
+        } while !text.isEmpty
         return c.url!
     }
 }
@@ -153,8 +156,11 @@ enum FeedbackWindow {
 
     static func show(_ kind: FeedbackKind) {
         if let window, let model {
-            if model.phase != .sending, !model.phase.isDone { model.kind = kind }
-            return app.present(window)
+            guard model.phase.isDone else {
+                if model.phase != .sending { model.kind = kind }
+                return app.present(window)
+            }
+            window.close()  // "Thanks" from the last report: start a fresh form
         }
         let model = FeedbackFormModel(app: app, kind: kind)
         let host = NSHostingController(rootView: FeedbackForm(model: model))
@@ -164,12 +170,14 @@ enum FeedbackWindow {
         w.styleMask = [.titled, .closable]
         w.isReleasedWhenClosed = false
         w.center()
-        model.close = { w.close() }
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+        model.close = { [weak w] in w?.close() }
+        var observer: NSObjectProtocol?
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
             MainActor.assumeIsolated {  // the typed text stays in `model.draft` for the next open (MOD-6: nothing is lost)
                 FeedbackFormModel.keepDraft(model)
                 window = nil
                 Self.model = nil
+                if let observer { NotificationCenter.default.removeObserver(observer) }
             }
         }
         window = w
@@ -229,9 +237,11 @@ final class FeedbackFormModel {
                                              diagnostics: diagnostics, log: log, openedSeconds: seconds) {
             case .success(let sent):
                 phase = .sent(sent.number, sent.url)
-                UsageData.count("feedback_\(kind.rawValue)_sent")
+                Self.draft = nil  // the window may have closed mid-send: never offer the same report again
+                AccessibilityNotification.Announcement("Sent. Issue \(sent.number) is open on GitHub.").post()
             case .failure(let failure):
                 phase = .failed(failure)
+                AccessibilityNotification.Announcement(failure.message).post()
             }
         }
     }
@@ -239,7 +249,6 @@ final class FeedbackFormModel {
     func openOnGitHub() {
         NSWorkspace.shared.open(FeedbackClient.githubURL(app, kind: kind, title: title, details: details,
                                                          diagnostics: includeDiagnostics ? diagnostics : nil, log: attachedLog))
-        UsageData.count("feedback_\(kind.rawValue)_github")
         Self.draft = nil
         title = ""
         details = ""

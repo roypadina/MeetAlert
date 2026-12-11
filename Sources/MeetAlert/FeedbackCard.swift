@@ -157,6 +157,7 @@ private struct CardButtonStyle: ButtonStyle {
         let onAccent: Color
         let prominent: Bool
         @State private var hover = false
+        @Environment(\.colorSchemeContrast) private var contrast
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -167,6 +168,7 @@ private struct CardButtonStyle: ButtonStyle {
                 .frame(height: prominent ? 32 : 26)
                 .foregroundStyle(prominent ? AnyShapeStyle(onAccent) : AnyShapeStyle(.primary))
                 .background(shape.fill(prominent ? AnyShapeStyle(accent) : AnyShapeStyle(Color.primary.opacity(hover ? 0.14 : 0.08))))
+                .overlay { if contrast == .increased, !prominent { shape.strokeBorder(.primary, lineWidth: 1) } }
                 .contentShape(shape)
                 .opacity(prominent && hover ? 0.9 : 1)
                 .scaleEffect(cfg.isPressed ? 0.97 : 1)

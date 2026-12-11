@@ -458,7 +458,7 @@ final class Store {
 
     /// `record: false` = the ⌥ menu preview: shows the real card but never touches the ask bookkeeping.
     func presentSupportPrompt(record: Bool = true) {
-        guard !supportPromptShowing else { return }
+        guard !supportPromptShowing, !feedbackCardShowing else { return }
         supportPromptShowing = true
         SupportPanel.show(meetingsCaught: persisted.meetingsCaught,
                           onAnswer: { [weak self] answer in self?.answerSupportPrompt(answer, record: record) },
