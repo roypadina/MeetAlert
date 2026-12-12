@@ -387,6 +387,7 @@ Tipped on [Ko-fi](https://ko-fi.com/roypadina)? Add your Ko-fi name to the reque
 
 - a random ID made on your Mac (not tied to you, your Mac or your Apple ID), the day, the app version and build, the macOS major version (for example 27), Apple Silicon or Intel, and your language;
 - how long ago MeetAlert was installed, in ranges (0, 1, 2–7, 8–30, 31–90, 91+ days);
+- which of my other apps are installed on this Mac: only their names, checked against a fixed list of my apps (for example MeetAlert or PullPing);
 - which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as phone push on/off, how many ignore keywords, the alert style per case and the menu-bar mode ([the full list](Sources/MeetAlert/Store.swift), `usageSettings()`);
 - counts since the last report: alerts shown, answered and snoozed on Mac or phone, auto-dismissed, phone pushes, escalations and failures, and which button you chose on the feedback and Ko-fi cards.
 
