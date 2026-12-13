@@ -1,6 +1,29 @@
 import AppKit
 import SwiftUI
 
+/// Names the app on every pop-up (the Padina apps' pop-ups look alike): its icon and name, top left.
+struct PopupSourceTag: View {
+    static var iconOverride: NSImage?  // render tests: the repo's AppIcon.icns (a test runner has no app icon)
+    static let name = "MeetAlert"
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(nsImage: Self.iconOverride ?? NSApp.applicationIconImage).resizable().interpolation(.high)
+                .frame(width: 15, height: 15)
+                .accessibilityHidden(true)
+            // Fixed colour: `.secondary` would turn into a dim tint inside a signal-coloured row.
+            Text(Self.name).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .fixedSize()
+        }
+    }
+
+    /// The "·" between the tag and the row's first item.
+    static func dot(_ size: CGFloat) -> some View {
+        Text("·").font(.system(size: size, weight: .semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+    }
+}
+
 /// The three alert looks (Settings › Alert Style, one per AlertState). Same Theme colours and actions
 /// in each; only the shape and type change. Capsule and Island collapse to a compact form and open
 /// on hover, on click (key), in the last minute, after the start and when escalated, so hover is never the only way in.
@@ -22,6 +45,8 @@ extension AlertContent {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
+                        PopupSourceTag()
+                        PopupSourceTag.dot(12)
                         if state.escalated {
                             Image(systemName: "bell.and.waves.left.and.right.fill").font(.system(size: 11, weight: .semibold))
                         } else {
@@ -75,6 +100,8 @@ extension AlertContent {
         let numbers = countdown(remaining)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
+                PopupSourceTag()
+                Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 22).accessibilityHidden(true)
                 HStack(spacing: 10) {
                     Image(systemName: state.escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol)
                         .font(.system(size: 15, weight: .semibold))
@@ -82,6 +109,7 @@ extension AlertContent {
                         .opacity(pulsing ? 0.5 : 1)
                         .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : nil, value: pulsing)
                     Text(remaining > 0 ? "IN" : "STARTED").font(.system(size: 11, weight: .semibold, design: .rounded)).tracking(0.9)
+                        .fixedSize()  // the source tag takes room: the title truncates, never this word
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text(numbers.big).font(.system(size: 21, weight: .semibold, design: .rounded).monospacedDigit())
                         Text(numbers.unit).font(.system(size: 11, weight: .medium, design: .rounded))
@@ -173,6 +201,8 @@ extension AlertContent {
         let signal = Color(urgency.signal.resolve(in: dark))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
+                PopupSourceTag()
+                PopupSourceTag.dot(13)
                 // Inside Text: a bare Image tints with the window's appearance, not the dark override (white in light mode).
                 Text(Image(systemName: state.escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol))
                     .font(.system(size: 14, weight: .semibold))
@@ -193,7 +223,7 @@ extension AlertContent {
             .foregroundStyle(signal)
             .frame(minHeight: 22)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(spoken(urgency, numbers))
+            .accessibilityLabel("\(PopupSourceTag.name), " + spoken(urgency, numbers))  // the tag sits inside this element
             if expanded {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(meeting.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).padding(.bottom, 3)

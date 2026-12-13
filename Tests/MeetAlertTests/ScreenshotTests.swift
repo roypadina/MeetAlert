@@ -10,6 +10,9 @@ import XCTest
 final class ScreenshotTests: XCTestCase {
     @discardableResult
     private func png<V: View>(_ view: V, size: CGSize, name: String, dark: Bool = false, dir: URL? = nil) throws -> NSBitmapImageRep {
+        if PopupSourceTag.iconOverride == nil {  // the test runner has no app icon: show MeetAlert's
+            PopupSourceTag.iconOverride = NSImage(contentsOf: Self.repo.appendingPathComponent("AppIcon.icns"))
+        }
         let host = NSHostingView(rootView: view.padding(0))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: true)
