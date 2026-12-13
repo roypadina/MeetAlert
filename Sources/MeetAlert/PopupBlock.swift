@@ -83,12 +83,16 @@ struct PopupBlockView<Row: View>: View {
         let shown = PopupBlockLayout.shown(open, room: block.room)
         let opaque = contrast == .increased || reduceTransparency
         return VStack(alignment: .leading, spacing: 0) {
-            Label { Text(title) } icon: { Image(systemName: symbol) }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(signal)
+            HStack(spacing: 8) {
+                PopupSourceTag()
+                PopupSourceTag.dot(13)
+                Label { Text(title) } icon: { Image(systemName: symbol) }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(signal)
+                    .accessibilityAddTraits(.isHeader)
+            }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: PopupBlockLayout.header, maxHeight: PopupBlockLayout.header, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
             ForEach(Array(rows.prefix(shown).enumerated()), id: \.element.id) { index, item in
                 hairline
                 row(item, open[index], block.always || item.urgent ? nil : { block.toggle(item.id) })
