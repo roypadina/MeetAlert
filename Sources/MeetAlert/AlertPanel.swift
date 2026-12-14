@@ -576,7 +576,8 @@ struct AlertContent: View {
     }
 
     /// `skipPrimary`: Capsule keeps its filled button (Join, or Dismiss) in the top row instead.
-    func actions(_ urgency: Urgency, plain: Bool = false, short: Bool = false, skipPrimary: Bool = false) -> some View {
+    /// `skipDismiss`: a group block row has its ✕ in the top line.
+    func actions(_ urgency: Urgency, plain: Bool = false, short: Bool = false, skipPrimary: Bool = false, skipDismiss: Bool = false) -> some View {
         HStack(spacing: 8) {
             if let onJoin, let url = meeting.joinURL, !skipPrimary {
                 Button {
@@ -590,7 +591,7 @@ struct AlertContent: View {
             Button("Snooze 5 Min", action: onSnooze5)
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
                 .help("Snooze 5 minutes")
-            if !(skipPrimary && onJoin == nil) {
+            if !skipDismiss && !(skipPrimary && onJoin == nil) {
             Button("Dismiss", action: onDismiss)
                 // Exactly one filled button: Dismiss takes it when there is nothing to join.
                 .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: onJoin == nil, plain: plain))

@@ -311,7 +311,7 @@ extension AlertContent {
             if open {
                 VStack(alignment: .leading, spacing: 8) {
                     metaRow.lineLimit(1).padding(.leading, 28)
-                    actions(urgency, plain: true, skipPrimary: true).padding(.leading, 20)
+                    actions(urgency, plain: true, skipPrimary: true, skipDismiss: true).padding(.leading, 20)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Actions for \(meeting.title)")  // the row's buttons, grouped under its meeting
