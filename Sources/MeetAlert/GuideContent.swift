@@ -24,7 +24,7 @@ enum GuideApp {
     }
 
     /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
-    static let reviewedFor = "1.17.1"
+    static let reviewedFor = "1.18.0"
 
     static let tour: [GuidePage] = [
         GuidePage(tour: "alerts", introduced: "1.15.0", updated: "1.16.0", changed: "Several alerts at once now arrive as one group; click a meeting to open it",
@@ -69,7 +69,7 @@ enum GuideApp {
         GuidePage(news: "alert-group", introduced: "1.16.0",
                   title: "Several alerts arrive as one group",
                   text: "Two or more alerts at once arrive as one group, a row per meeting, newest first, and nothing moves. Click a meeting to open its actions. Settings › Alert Style › Alerts in a group can keep every row open.",
-                  picture: "One group of three meetings, newest first; Design review is open with Join, Snooze 5 Min and Dismiss.",
+                  picture: "One group of three meetings, newest first; Design review is open with Join and Snooze 5 Min; every row has a dismiss ✕ and the header has Dismiss All.",
                   art: .group, guide: "alerts"),
     ]
 }

@@ -101,7 +101,7 @@ struct PopupBlockView<Row: View>: View {
                 Spacer(minLength: 4)
                 Button("Dismiss All") { Self.dismissAll(rows) }
                     .buttonStyle(SignalButtonStyle(signal: signal, plain: true))
-                    .help("Dismiss every notice")
+                    .help("Dismiss every alert")
             }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: PopupBlockLayout.header, maxHeight: PopupBlockLayout.header, alignment: .leading)
