@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.18.0] - 2026-12-14
 
 ### Added
-- When several notices are stacked in one pop-up, the header has a **Dismiss All** button that clears every notice, and each row has its own ✕ (VoiceOver: "Dismiss <title>") that works without opening the row. Dismissing the last row closes the pop-up.
+- When several alerts arrive as one group, the header has a **Dismiss All** button that clears every alert (also those under "+N more"), and each row has its own ✕ (VoiceOver: "Dismiss <title>") that works without opening the row. Dismissing the last row closes the group.
 
 ### Fixed
 - Building on Xcode 27 works again: the Liquid Glass icon is compiled from an absolute `AppIcon.icon` path (Xcode 27's `actool` fails on a relative one, which stopped `build.sh`).

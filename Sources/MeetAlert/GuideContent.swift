@@ -69,7 +69,7 @@ enum GuideApp {
         GuidePage(news: "alert-group", introduced: "1.16.0",
                   title: "Several alerts arrive as one group",
                   text: "Two or more alerts at once arrive as one group, a row per meeting, newest first, and nothing moves. Click a meeting to open its actions. Settings › Alert Style › Alerts in a group can keep every row open.",
-                  picture: "One group of three meetings, newest first; Design review is open with Join, Snooze 5 Min and Dismiss.",
+                  picture: "One group of three meetings, newest first; Design review is open with Join and Snooze 5 Min; every row has a dismiss ✕ and the header has Dismiss All.",
                   art: .group, guide: "alerts"),
     ]
 }
