@@ -227,7 +227,7 @@ row shows the meeting's title, its state and time, and **Join** (or **Dismiss** 
 Click a row to open it in place with the rest of its actions; the group grows downward and nothing
 else moves, and pointing at it never opens or moves anything. A meeting that has started or gone
 unanswered is always open. **Settings → Alert Style → Alerts in a group** picks **Click to expand**
-(the default) or **Always expanded**. A single alert keeps its own style.
+(the default) or **Always expanded**. The header has **Dismiss All**, and every row has its own ✕ that works without opening the row. A single alert keeps its own style.
 
 The row of actions is **Join** (the one filled button; Hairline says **Join <provider>**), **Snooze 5 Min**,
 **Dismiss**, **Ignore**/**Ignore Series**, and **More ▾** holding the two
