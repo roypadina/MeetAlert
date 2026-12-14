@@ -52,6 +52,27 @@ final class ConfigLoadingTests: XCTestCase {
         XCTAssertTrue(try JSONDecoder().decode(Store.Config.self, from: JSONEncoder().encode(config)).urgentAtDesk)
     }
 
+    func testUrgentNearStartDefaultsOffAndRoundTrips() throws {
+        var config = try JSONDecoder().decode(Store.Config.self, from: Data("{}".utf8))
+        XCTAssertNil(config.urgentMinutesBefore)
+        XCTAssertFalse(config.urgentNearStart(alertKey: "cal|123@0"))  // off = today's priorities
+        config.urgentMinutesBefore = 1
+        XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: JSONEncoder().encode(config)).urgentMinutesBefore, 1)
+    }
+
+    func testUrgentNearStartPicksOnlyAlertsAtOrPastTheLimit() {
+        var config = Store.Config()
+        config.urgentMinutesBefore = 1
+        XCTAssertFalse(config.urgentNearStart(alertKey: "cal|123@3"))  // the 3-min alert stays high
+        XCTAssertTrue(config.urgentNearStart(alertKey: "cal|123@1"))
+        XCTAssertTrue(config.urgentNearStart(alertKey: "cal|123@0"))   // at start
+        XCTAssertTrue(config.urgentNearStart(alertKey: "cal|123@-5"))  // after start, still unanswered
+        XCTAssertFalse(config.urgentNearStart(alertKey: "cal|123@30")) // travel lead
+        config.urgentMinutesBefore = 0
+        XCTAssertFalse(config.urgentNearStart(alertKey: "cal|123@1"))
+        XCTAssertTrue(config.urgentNearStart(alertKey: "cal|123@0"))
+    }
+
     func testAlertStylesDefaultToTheLadderAndRoundTrip() throws {
         func decode(_ json: String) throws -> Store.Config { try JSONDecoder().decode(Store.Config.self, from: Data(json.utf8)) }
         func styles(_ c: Store.Config) -> [Store.AlertStyle] { Store.AlertState.allCases.map(c.alertStyle(for:)) }

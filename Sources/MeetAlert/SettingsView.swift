@@ -159,6 +159,14 @@ struct AlertsTab: View {
                     Text("Urgent even at the Mac")
                     Text("Every regular alert you haven't answered goes out urgent right away, not only when you're away.")
                 }
+                Picker(selection: $store.config.urgentMinutesBefore) {
+                    Text("Off").tag(Int?.none)
+                    Text("At start").tag(Int?.some(0))
+                    ForEach([1, 2, 3, 5], id: \.self) { Text("\($0) min before").tag(Int?.some($0)) }
+                } label: {
+                    Text("Urgent near the start")
+                    Text("Alerts from this point on go out urgent even at the Mac, until you answer.")
+                }
                 stepperRow("Travel lead", "Extra early alert for meetings with a physical address. It never rings the phone when a later alert follows.",
                            value: $store.config.travelLeadMinutes, in: 10...120, step: 5, unit: " min")
             } header: {
