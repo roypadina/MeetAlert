@@ -11,7 +11,7 @@ enum Ntfy {
         if let joinURL = m.joinURL { actions.append(joinAction(joinURL)) }
         actions.append(snoozeAction(token: token, cfg: cfg))
         // Emoji comes from the tag: away/urgent reads as a shout, a started meeting as a red dot.
-        let tag = priority == "urgent" ? "loudspeaker" : started ? "red_circle" : "alarm_clock"
+        let tag = priority == "urgent" ? "rotating_light" : started ? "red_circle" : "alarm_clock"
         return await jsonPost(cfg: cfg, flow: test ? "test-alert" : "meeting-alert", title: title(for: m, test: test), message: body,
                                priority: priority == "urgent" ? 5 : 4, tags: [tag], actions: actions,
                                click: m.joinURL?.absoluteString)

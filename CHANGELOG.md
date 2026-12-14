@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Settings → Alerts → Timing: "Urgent near the start" (Off / At start / 1, 2, 3 or 5 min before). Alerts from that point on go out urgent to the phone even while you're at the Mac, until you answer; earlier alerts stay high. Off by default.
 
+### Changed
+- Urgent first pushes are tagged `rotating_light` (🚨), the same tag as the "Not acknowledged" re-push, instead of `loudspeaker` (📢).
+
 ## [1.18.0] - 2026-12-14
 
 ### Added
