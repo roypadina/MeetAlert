@@ -15,7 +15,7 @@ echo "FeedbackEndpoint: ${FEEDBACK_ENDPOINT:-none (reports open GitHub in the br
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"  # macOS 14/15 icon (CFBundleIconFile)
 # macOS 26+ icon with Dark/Clear/Tinted looks, once an Icon Composer AppIcon.icon exists (needs Xcode 26+ actool).
 if [ -d AppIcon.icon ]; then
-  xcrun actool AppIcon.icon --compile "$APP/Contents/Resources" --platform macosx \
+  xcrun actool "$PWD/AppIcon.icon" --compile "$APP/Contents/Resources" --platform macosx \
     --minimum-deployment-target 14.0 --app-icon AppIcon --output-partial-info-plist "$APP/icon-partial.plist" >/dev/null
   rm -f "$APP/icon-partial.plist"
   /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$APP/Contents/Info.plist"
