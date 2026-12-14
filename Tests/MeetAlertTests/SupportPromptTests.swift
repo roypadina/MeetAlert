@@ -82,4 +82,15 @@ final class SupportPromptTests: XCTestCase {
         XCTAssertEqual(asks.count, 3)
         XCTAssertEqual(asks.first, 24)
     }
+
+    @MainActor
+    func testSinceTextAddsTheYearOnlyForAnotherYear() {
+        let now = Date(timeIntervalSince1970: 1_797_206_400)  // 2026-12-14
+        XCTAssertNil(SupportPromptView.sinceText(nil, now: now))
+        XCTAssertEqual(SupportPromptView.sinceText(install, now: now),
+                       install.formatted(.dateTime.day().month(.abbreviated)))
+        let lastYear = install.addingTimeInterval(-365 * day)
+        XCTAssertEqual(SupportPromptView.sinceText(lastYear, now: now),
+                       lastYear.formatted(.dateTime.day().month(.abbreviated).year()))
+    }
 }

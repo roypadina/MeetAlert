@@ -212,7 +212,7 @@ final class Store {
         var snoozedUntil: [String: Date] = [:]  // keyed by alertKey; survives a restart
         var lastAgendaDay: String = ""  // "yyyy-MM-dd" of the last morning-agenda push
         var installDate: Date?  // first launch with the support prompt; gates its first ask
-        var meetingsCaught = 0  // lifetime meeting occurrences MeetAlert alerted for (the prompt's {n})
+        var meetingsCaught = 0  // meeting occurrences alerted for since installDate (counting began 1.10.0) (the prompt's {n})
         var supportPrompt = SupportPromptState()
         var feedbackPrompt = FeedbackPromptState()
 
@@ -475,7 +475,7 @@ final class Store {
     func presentSupportPrompt(record: Bool = true) {
         guard !supportPromptShowing, !feedbackCardShowing else { return }
         supportPromptShowing = true
-        SupportPanel.show(meetingsCaught: persisted.meetingsCaught,
+        SupportPanel.show(meetingsCaught: persisted.meetingsCaught, since: persisted.installDate,
                           onAnswer: { [weak self] answer in self?.answerSupportPrompt(answer, record: record) },
                           onClosed: { [weak self] in self?.supportPromptShowing = false })
     }
