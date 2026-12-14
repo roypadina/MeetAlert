@@ -300,12 +300,12 @@ extension AlertContent {
                         .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: true))
                         .accessibilityLabel("Join \(meeting.title)")  // several rows: say which meeting
                         .help("Join the meeting")
-                } else {
-                    Button("Dismiss", action: onDismiss)
-                        .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: true))
-                        .accessibilityLabel("Dismiss \(meeting.title)")
-                        .help("Done with this meeting, no more alerts")
                 }
+                // The ✕ is the row's Dismiss, closed or open (with nothing to join it replaces the filled "Dismiss").
+                Button(action: onDismiss) { Label("Dismiss \(meeting.title)", systemImage: "xmark") }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: true))
+                    .help("Done with this meeting, no more alerts")
             }
             .frame(height: PopupBlockLayout.row)
             if open {

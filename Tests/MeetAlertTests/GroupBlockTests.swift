@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import MeetAlert
 
@@ -84,6 +85,17 @@ final class GroupBlockTests: XCTestCase {
         XCTAssertEqual(opened.maxY, closed.maxY)
         XCTAssertEqual(opened.height - closed.height, L.openRow - L.row)
         XCTAssertEqual(opened.minX, closed.minX)
+    }
+
+    /// "Dismiss All" runs every row's ✕ except a disabled one, rows behind "+N more" included.
+    func testDismissAllRunsEveryEnabledDismissAndSkipsDisabledOnes() {
+        var dismissed: [String] = []
+        func row(_ id: String, disabled: Bool = false) -> PopupRow {
+            PopupRow(id: id, dismiss: { dismissed.append(id) }, dismissDisabled: disabled)
+        }
+        let rows = (1...7).map { row("r\($0)", disabled: $0 == 2) }  // 7 rows: only 5 fit, the rest are under "+N more"
+        PopupBlockView<EmptyView>.dismissAll(rows + [PopupRow(id: "none")])  // a row without a ✕ is skipped quietly
+        XCTAssertEqual(dismissed, ["r1", "r3", "r4", "r5", "r6", "r7"])
     }
 
     func testAlwaysExpandedOpensEveryRowAndUrgentRowsStartOpen() {

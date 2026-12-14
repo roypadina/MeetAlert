@@ -125,6 +125,22 @@ final class ScreenshotTests: XCTestCase {
         try html.write(to: dir.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
     }
 
+    /// The notice stack with "Dismiss All" in the header and a ✕ on every row, light and dark:
+    /// `RENDER_DISMISS=<dir> MEETALERT_TEST=1 swift test --filter testRenderDismissControls` (RENDER_DISMISS=1 → build/dismiss-controls).
+    func testRenderDismissControls() throws {
+        let target = ProcessInfo.processInfo.environment["RENDER_DISMISS"] ?? ""
+        try XCTSkipIf(target.isEmpty, "dev-only")
+        guard ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1" else { return XCTFail("refusing to touch the real config") }
+        let dir = target == "1" ? Self.repo.appendingPathComponent("build/dismiss-controls") : URL(fileURLWithPath: target, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for dark in [false, true] {
+            let view = GuidePicture.group(scale: 1).padding(20)
+            let size = NSHostingView(rootView: view).fittingSize
+            try png(view, size: size, name: "stack-\(dark ? "dark" : "light")", dark: dark, dir: dir)
+        }
+        print("wrote \(dir.path)")
+    }
+
     /// Every Guide and What's New page, light and dark: `RENDER_GUIDE=<dir> MEETALERT_TEST=1 swift test --filter ScreenshotTests`
     /// (RENDER_GUIDE=1 → build/guide-renders). `tour-<id>[-dark].png`, `news-<id>[-dark].png`. Shows no window.
     func testRenderGuide() throws {

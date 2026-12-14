@@ -354,7 +354,7 @@ enum AlertPanel {
     /// The block's rows, newest first. While the pointer is over the block they keep their place: a removed row goes,
     /// but new rows and rows that just became urgent (open) wait until it leaves, at most `holdLimit`.
     private static func blockRows() -> [PopupRow] {
-        let live = items.reversed().map { PopupRow(id: $0.key, urgent: isUrgent($0.state)) }
+        let live = items.reversed().map { PopupRow(id: $0.key, urgent: isUrgent($0.state), dismiss: $0.actions.onDismiss) }
         guard block.pointerInside else {
             heldRows = nil
             rowsWaitingSince = nil

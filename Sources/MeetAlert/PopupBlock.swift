@@ -9,6 +9,14 @@ struct PopupRow: Identifiable, Equatable {
     let id: String
     /// Urgent (started, unanswered): always open, never folded behind a click.
     var urgent = false
+    /// The row's ✕ (nil: none). "Dismiss All" runs it, unless `dismissDisabled`.
+    var dismiss: (() -> Void)?
+    var dismissDisabled = false
+
+    /// The ✕'s closure is no part of a row's identity (held rows are compared with live ones).
+    static func == (a: PopupRow, b: PopupRow) -> Bool {
+        a.id == b.id && a.urgent == b.urgent && a.dismissDisabled == b.dismissDisabled
+    }
 }
 
 /// A group block's rows: one opened by a click at a time (an accordion), or all open (`always`).
@@ -90,6 +98,10 @@ struct PopupBlockView<Row: View>: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(signal)
                     .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                Button("Dismiss All") { Self.dismissAll(rows) }
+                    .buttonStyle(SignalButtonStyle(signal: signal, plain: true))
+                    .help("Dismiss every notice")
             }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: PopupBlockLayout.header, maxHeight: PopupBlockLayout.header, alignment: .leading)
@@ -140,6 +152,11 @@ struct PopupBlockView<Row: View>: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: open)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+    }
+
+    /// "Dismiss All": every row's ✕, rows behind "+N more" too, the rows that can't be dismissed right now (disabled) left alone.
+    static func dismissAll(_ rows: [PopupRow]) {
+        for row in rows where !row.dismissDisabled { row.dismiss?() }
     }
 
     private var hairline: some View {
