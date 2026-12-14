@@ -35,7 +35,7 @@ enum GuideApp {
                   title: "Choose how alerts look",
                   text: "Before the meeting an alert is a small Island that opens when you point at it. Once it starts it opens fully as a Capsule, and as a Hairline if unanswered. Settings › Alert Style changes each, with Preview and Restore Defaults.",
                   picture: "The default ladder, each drawn open: an Island before the meeting, a Capsule after it starts, a Hairline when unanswered.", art: .ladder),
-        GuidePage(tour: "phone", introduced: "1.15.0",
+        GuidePage(tour: "phone", introduced: "1.15.0", updated: "NEXT", changed: "Settings › Alerts › Urgent near the start makes alerts close to the start urgent even at the Mac",
                   title: "Your phone rings when you're away",
                   text: "Set an ntfy topic in Settings › Phone and alerts also reach your phone, with ACK, Snooze 5m and Join buttons. Leave one unanswered and it comes back urgent; answering on either side quiets the other.",
                   picture: "A phone notification for Design review starting in 3 minutes, with ACK, Join Google Meet and Snooze 5m.", art: .phone),
