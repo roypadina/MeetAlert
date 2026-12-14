@@ -475,7 +475,7 @@ final class Store {
     func presentSupportPrompt(record: Bool = true) {
         guard !supportPromptShowing, !feedbackCardShowing else { return }
         supportPromptShowing = true
-        SupportPanel.show(meetingsCaught: persisted.meetingsCaught,
+        SupportPanel.show(meetingsCaught: persisted.meetingsCaught, since: persisted.installDate,
                           onAnswer: { [weak self] answer in self?.answerSupportPrompt(answer, record: record) },
                           onClosed: { [weak self] in self?.supportPromptShowing = false })
     }

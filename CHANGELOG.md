@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-14
+
 ### Added
 - Settings → Alerts → Timing: "Urgent near the start" (Off / At start / 1, 2, 3 or 5 min before). Alerts from that point on go out urgent to the phone even while you're at the Mac, until you answer; earlier alerts stay high. Off by default.
 
 ### Changed
 - Urgent first pushes are tagged `rotating_light` (🚨), the same tag as the "Not acknowledged" re-push, instead of `loudspeaker` (📢).
+- The occasional Ko-fi card now says since when it has counted the meetings it caught ("42 meetings caught since 14 Nov"): counting started with the update that added the card, so the number was never a lifetime total.
 
 ## [1.18.0] - 2026-12-14
 
