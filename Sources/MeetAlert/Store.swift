@@ -430,8 +430,8 @@ final class Store {
               !WelcomeWindow.isShowing, !GuideWindow.isShowing, !GuideLauncher.quietForSupport(now: now), !supportPromptShowing, !isAway(),
               now.timeIntervalSince(lastWake) > 5 * 60, SupportPanel.settled() else { return }
         supportPromptAfter = nil  // one try per meeting end
-        // In a meeting, or one starts within 15 min: skip; the next alerted meeting's end tries again.
-        guard !visible.contains(where: { $0.start <= now.addingTimeInterval(15 * 60) }),
+        // In a meeting, or the next one's alerts start within the card's 5-min life: skip; the next alerted meeting's end tries again.
+        guard !visible.contains(where: { $0.start <= now.addingTimeInterval(Double(max(15, (offsets(for: $0).max() ?? 0) + 5)) * 60) }),
               let installDate = persisted.installDate else { return }
         // Feedback card first (it asks for words, not money); the two cards stay ≥ 14 days apart.
         if persisted.feedbackPrompt.mayAsk(now: now, installDate: installDate, uses: persisted.meetingsCaught,
