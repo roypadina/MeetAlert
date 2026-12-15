@@ -52,6 +52,27 @@ final class AlertCleanupTests: XCTestCase {
         }
     }
 
+    func testHeadsUpAlertIsQuietUntilTheNextOffset() throws {
+        let start = Date().addingTimeInterval(3600)
+        let m = Store.Meeting(key: "heads|\(Int(start.timeIntervalSince1970))", title: "Sync",
+                              start: start, end: start.addingTimeInterval(1800), hasPhysicalLocation: false,
+                              joinURL: nil, seriesId: nil, calendarTitle: "Test", calendarColor: nil)
+        try withStore { store, _ in
+            store.config.alertMinutesBefore = [3, 0]
+            XCTAssertEqual(store.offsets(for: m), [3, 0])  // off = today's offsets
+            store.config.headsUpMinutes = 10
+            XCTAssertEqual(store.offsets(for: m), [3, 0, 10])
+            XCTAssertEqual(store.quietUntil(m, alertKey: "\(m.key)@10"), start.addingTimeInterval(-180))
+            XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@3"))
+            store.config.headsUpMinutes = 3  // same minute as a regular offset → no duplicate, stays regular
+            XCTAssertEqual(store.offsets(for: m), [3, 0])
+            XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@3"))
+            store.config.alertMinutesBefore = [30]
+            store.config.headsUpMinutes = 10  // heads-up is the last alert → nothing takes over, may ring
+            XCTAssertNil(store.quietUntil(m, alertKey: "\(m.key)@10"))
+        }
+    }
+
     func testAckForgetsTheUrgentPushEitherWay() throws {
         let m = meeting("rang"), other = meeting("other")
         try withStore { store, _ in

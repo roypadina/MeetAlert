@@ -167,6 +167,13 @@ struct AlertsTab: View {
                     Text("Urgent near the start")
                     Text("Alerts from this point on go out urgent even at the Mac, until you answer.")
                 }
+                Picker(selection: $store.config.headsUpMinutes) {
+                    Text("Off").tag(Int?.none)
+                    ForEach([5, 10, 15, 20, 30], id: \.self) { Text("\($0) min before").tag(Int?.some($0)) }
+                } label: {
+                    Text("Heads-up alert")
+                    Text("An extra early alert for every meeting. The phone gets a normal push that never rings; dismissing it cancels the later alerts.")
+                }
                 stepperRow("Travel lead", "Extra early alert for meetings with a physical address. It never rings the phone when a later alert follows.",
                            value: $store.config.travelLeadMinutes, in: 10...120, step: 5, unit: " min")
             } header: {

@@ -60,6 +60,13 @@ final class ConfigLoadingTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: JSONEncoder().encode(config)).urgentMinutesBefore, 1)
     }
 
+    func testHeadsUpDefaultsOffAndRoundTrips() throws {
+        var config = try JSONDecoder().decode(Store.Config.self, from: Data("{}".utf8))
+        XCTAssertNil(config.headsUpMinutes)
+        config.headsUpMinutes = 10
+        XCTAssertEqual(try JSONDecoder().decode(Store.Config.self, from: JSONEncoder().encode(config)).headsUpMinutes, 10)
+    }
+
     func testUrgentNearStartPicksOnlyAlertsAtOrPastTheLimit() {
         var config = Store.Config()
         config.urgentMinutesBefore = 1

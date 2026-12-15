@@ -83,6 +83,7 @@ final class Store {
         var urgentAtDesk = false  // true = every regular alert's first push is urgent, as if away
         var urgentMinutesBefore: Int? = nil  // alerts this many minutes before start or later go out urgent; nil = off
         var travelLeadMinutes = 30  // extra alert offset for meetings with a physical location
+        var headsUpMinutes: Int? = nil  // extra early alert for every meeting that never rings the phone; nil = off
         var agendaTime: Int? = nil  // minutes since midnight to push today's agenda; nil = off
         var ignoreAllDay = true
         var ignoreKeywords: [String] = []
@@ -99,7 +100,7 @@ final class Store {
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
 
         private enum CodingKeys: String, CodingKey {
-            case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, urgentMinutesBefore, travelLeadMinutes,
+            case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, urgentMinutesBefore, travelLeadMinutes, headsUpMinutes,
                  agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
                  menuBarModeBuiltIn, menuBarModeExternal, alertStyles, groupAlwaysExpanded
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
@@ -128,6 +129,7 @@ final class Store {
             urgentAtDesk = try c.decodeIfPresent(Bool.self, forKey: .urgentAtDesk) ?? false
             urgentMinutesBefore = try c.decodeIfPresent(Int.self, forKey: .urgentMinutesBefore)
             travelLeadMinutes = try c.decodeIfPresent(Int.self, forKey: .travelLeadMinutes) ?? 30
+            headsUpMinutes = try c.decodeIfPresent(Int.self, forKey: .headsUpMinutes)
             agendaTime = try c.decodeIfPresent(Int.self, forKey: .agendaTime)
                 ?? (try c.decodeIfPresent(Int.self, forKey: .agendaHour)).map { $0 * 60 }  // legacy hour-only field
             ignoreAllDay = try c.decodeIfPresent(Bool.self, forKey: .ignoreAllDay) ?? true
@@ -190,6 +192,7 @@ final class Store {
             try c.encode(urgentAtDesk, forKey: .urgentAtDesk)
             try c.encode(urgentMinutesBefore, forKey: .urgentMinutesBefore)
             try c.encode(travelLeadMinutes, forKey: .travelLeadMinutes)
+            try c.encode(headsUpMinutes, forKey: .headsUpMinutes)
             try c.encode(agendaTime, forKey: .agendaTime)
             try c.encode(ignoreAllDay, forKey: .ignoreAllDay)
             try c.encode(ignoreKeywords, forKey: .ignoreKeywords)
@@ -601,9 +604,13 @@ final class Store {
         return (best.0, best.1, Int(best.1.timeIntervalSince(best.0) / 60))
     }
 
-    /// Configured offsets, plus one extra travel-lead offset for meetings with a physical location.
+    /// Configured offsets, plus the travel-lead offset for meetings with a physical location and the
+    /// heads-up offset. Both extras are quiet (see quietUntil) unless they match a configured offset.
     func offsets(for m: Meeting) -> [Int] {
-        m.hasPhysicalLocation ? config.alertMinutesBefore + [config.travelLeadMinutes] : config.alertMinutesBefore
+        var offsets = config.alertMinutesBefore
+        for extra in [m.hasPhysicalLocation ? config.travelLeadMinutes : nil, config.headsUpMinutes].compactMap({ $0 })
+        where !offsets.contains(extra) { offsets.append(extra) }
+        return offsets
     }
 
     /// Offsets of the same meeting due-and-unfired in one tick (e.g. the event synced in late)
@@ -865,8 +872,11 @@ final class Store {
         let quietUntil = self.quietUntil(m, alertKey: alertKey).map { min($0, hardDeadline) }
         escalationTasks[alertKey] = Task {
             defer { Task { @MainActor in self.escalationTasks.removeValue(forKey: alertKey) } }
-            for attempt in 0..<maxUrgent {
-                let deadline = quietUntil ?? min(Date().addingTimeInterval(Double(testMode ? 20 : cfg.escalationSeconds)), hardDeadline)
+            // One extra round after the last re-push: no push, just keep listening, so an ACK tapped on that
+            // last push still finalizes the meeting instead of the next offset ringing anyway.
+            for attempt in 0...maxUrgent {
+                let deadline = quietUntil ?? (attempt == maxUrgent ? (testMode ? Date() : hardDeadline)
+                    : min(Date().addingTimeInterval(Double(testMode ? 20 : cfg.escalationSeconds)), hardDeadline))
                 guard deadline > Date() else { break }
                 let outcome = await Ntfy.waitForAck(tokens: tokens, since: since, deadline: deadline, cfg: cfg)
                 guard !Task.isCancelled else { return }
@@ -878,7 +888,7 @@ final class Store {
                     await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5, onMac: false) }
                     return
                 case .timedOut:
-                    guard Date() < expiry, quietUntil == nil else { return }
+                    guard attempt < maxUrgent, Date() < expiry, quietUntil == nil else { return }
                     let ok = await Ntfy.urgent(m, token: token, cfg: cfg, test: testMode,
                                                 attempt: attempt + 1, of: maxUrgent)
                     await MainActor.run {
@@ -903,8 +913,8 @@ final class Store {
         }
     }
 
-    /// The travel-lead heads-up never rings the phone: no urgent push, only an ACK listener until the
-    /// next alert of this occurrence takes over. nil = a configured offset, or a travel lead with no
+    /// The travel-lead and heads-up alerts never ring the phone: no urgent push, only an ACK listener until
+    /// the next alert of this occurrence takes over. nil = a configured offset, or an extra alert with no
     /// later alert to take over — both may go urgent.
     func quietUntil(_ m: Meeting, alertKey: String) -> Date? {
         guard let offset = alertKey.split(separator: "@").last.flatMap({ Int($0) }),

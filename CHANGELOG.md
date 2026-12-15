@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Settings → Alerts → Timing: "Heads-up alert" (Off / 5, 10, 15, 20 or 30 min before). An extra early alert for every meeting: a pop-up on the Mac and a normal phone push that never rings. Dismiss it and the later alerts for that meeting are cancelled too. Off by default.
+
+### Fixed
+- Tapping ACK on the last "Not acknowledged" phone push now counts: before, the Mac had already stopped listening, so the at-start alert still went off.
+
 ## [1.19.0] - 2026-12-14
 
 ### Added
