@@ -277,7 +277,7 @@ raw file editing.
 | `urgentAtDesk` | `false` | `true` = each regular alert's first phone push is urgent even when you're at the Mac (normally only when away). |
 | `urgentMinutesBefore` | `null` | Alerts at this many minutes before the start or later (`0` = the at-start alert) go out urgent even at the Mac. `null` = off. Settings → Alerts → *Urgent near the start*. |
 | `travelLeadMinutes` | `30` | Extra early alert for meetings with a physical (non-video-call) location. Sends one high-priority (non-urgent) phone push; it never goes urgent or escalates while a later alert follows it. |
-| `headsUpMinutes` | `null` | Extra early alert for every meeting, this many minutes before the start (Settings → Alerts → *Heads-up alert*). Like the travel lead: one high-priority (non-urgent) phone push, never urgent or escalated while a later alert follows; dismissing it cancels the later alerts. `null` = off. |
+| `headsUpMinutes` | `null` | Extra early alert for every meeting, this many minutes before the start (Settings → Alerts → *Heads-up alert*). Like the travel lead: one high-priority (non-urgent) phone push, never urgent or escalated while a later alert follows; dismissing it skips the other early alerts and keeps the at-start alert, which then never rings. `null` = off. |
 | `agendaTime` | `null` | Minutes since midnight (local time) to push today's agenda — e.g. `619` = 10:19; use the Settings time picker instead of computing this by hand. `null` = off. A legacy `agendaHour` value migrates automatically. |
 | `ignoreAllDay` | `true` | Skip all-day events entirely. |
 | `ignoreKeywords` | `[]` | Case-insensitive substrings — any event title containing one is skipped. |

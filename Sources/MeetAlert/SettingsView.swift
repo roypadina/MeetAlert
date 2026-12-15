@@ -172,7 +172,7 @@ struct AlertsTab: View {
                     ForEach([5, 10, 15, 20, 30], id: \.self) { Text("\($0) min before").tag(Int?.some($0)) }
                 } label: {
                     Text("Heads-up alert")
-                    Text("An extra early alert for every meeting. The phone gets a normal push that never rings; dismissing it cancels the later alerts.")
+                    Text("An extra early alert for every meeting. The phone gets a normal push that never rings; dismiss it and only a quiet at-start alert follows.")
                 }
                 stepperRow("Travel lead", "Extra early alert for meetings with a physical address. It never rings the phone when a later alert follows.",
                            value: $store.config.travelLeadMinutes, in: 10...120, step: 5, unit: " min")

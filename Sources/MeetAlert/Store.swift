@@ -869,7 +869,8 @@ final class Store {
         let maxUrgent = testMode ? 1 : max(1, cfg.escalationRepeats)  // repeating escalation, bounded
         let expiry = cfg.autoDismissDate(for: m) ?? .distantFuture
         let hardDeadline = min(m.start.addingTimeInterval(15 * 60), expiry)  // never escalate past auto-dismiss either
-        let quietUntil = self.quietUntil(m, alertKey: alertKey).map { min($0, hardDeadline) }
+        let quietUntil = persisted.alertedKeys.contains("\(m.key)@quiet")  // heads-up answered: listen, never ring
+            ? hardDeadline : self.quietUntil(m, alertKey: alertKey).map { min($0, hardDeadline) }
         escalationTasks[alertKey] = Task {
             defer { Task { @MainActor in self.escalationTasks.removeValue(forKey: alertKey) } }
             // One extra round after the last re-push: no push, just keep listening, so an ACK tapped on that
@@ -982,7 +983,15 @@ final class Store {
         if onMac { quietPhone(meetingKey, body: "meetack \(Self.hashToken(key))") }
         lastUrgentPush[meetingKey] = nil
         stopAlerts(for: meetingKey)
-        persisted.alertedKeys.insert("\(meetingKey)@dismissed")
+        if let offset = Int(key[key.index(after: at)...]), offset == config.headsUpMinutes,
+           !config.alertMinutesBefore.contains(offset), config.alertMinutesBefore.contains(where: { $0 <= 0 }) {
+            // Heads-up answered: skip the other before-start alerts and never ring the phone for this
+            // occurrence, but the at-start alert still comes (quietly). Marking them alerted skips them.
+            let skipped = (config.alertMinutesBefore + [config.travelLeadMinutes]).filter { $0 > 0 }
+            persisted.alertedKeys.formUnion(skipped.map { "\(meetingKey)@\($0)" } + ["\(meetingKey)@quiet"])
+        } else {
+            persisted.alertedKeys.insert("\(meetingKey)@dismissed")
+        }
         saveState()
     }
 

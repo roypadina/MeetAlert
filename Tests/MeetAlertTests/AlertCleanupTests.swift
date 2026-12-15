@@ -73,6 +73,36 @@ final class AlertCleanupTests: XCTestCase {
         }
     }
 
+    func testDismissedHeadsUpSkipsTheRingButKeepsTheAtStartAlert() throws {
+        let m = meeting("headsup", start: Date().addingTimeInterval(3600))
+        try withStore { store, url in
+            store.config.alertMinutesBefore = [3, 0]
+            store.config.headsUpMinutes = 10
+            store.ack("\(m.key)@10", onMac: false)
+            let keys = try savedState(url).alertedKeys
+            XCTAssertFalse(keys.contains("\(m.key)@dismissed"))
+            XCTAssertTrue(keys.isSuperset(of: ["\(m.key)@3", "\(m.key)@quiet"]))  // 3-min alert skipped, no ring
+            var shown: [String] = []
+            store.presentPanelForTesting = { shown.append($0) }
+            store.processAlerts(m, now: m.start.addingTimeInterval(-180))
+            XCTAssertEqual(shown, [])
+            store.processAlerts(m, now: m.start)
+            XCTAssertEqual(shown, ["\(m.key)@0"])  // the at-start alert still comes
+            store.ack("\(m.key)@0", onMac: false)  // answering that one ends the meeting as before
+            XCTAssertTrue(try savedState(url).alertedKeys.contains("\(m.key)@dismissed"))
+        }
+    }
+
+    func testDismissedHeadsUpWithoutAnAtStartAlertEndsTheMeeting() throws {
+        let m = meeting("headsup-only", start: Date().addingTimeInterval(3600))
+        try withStore { store, url in
+            store.config.alertMinutesBefore = [3]
+            store.config.headsUpMinutes = 10
+            store.ack("\(m.key)@10", onMac: false)
+            XCTAssertTrue(try savedState(url).alertedKeys.contains("\(m.key)@dismissed"))
+        }
+    }
+
     func testAckForgetsTheUrgentPushEitherWay() throws {
         let m = meeting("rang"), other = meeting("other")
         try withStore { store, _ in
