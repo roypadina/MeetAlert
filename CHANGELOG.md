@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-15
+
 ### Added
 - Settings → Alerts → Timing: "Heads-up alert" (Off / 5, 10, 15, 20 or 30 min before). An extra early alert for every meeting: a pop-up on the Mac and a normal phone push that never rings. Dismiss it and the phone won't ring for that meeting: the other early alerts are skipped and the at-start alert still comes on the Mac and phone, without ringing. Off by default.
 

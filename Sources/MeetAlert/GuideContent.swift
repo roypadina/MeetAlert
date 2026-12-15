@@ -71,6 +71,16 @@ enum GuideApp {
                   text: "Two or more alerts at once arrive as one group, a row per meeting, newest first, and nothing moves. Click a meeting to open its actions. Settings › Alert Style › Alerts in a group can keep every row open.",
                   picture: "One group of three meetings, newest first; Design review is open with Join and Snooze 5 Min; every row has a dismiss ✕ and the header has Dismiss All.",
                   art: .group, guide: "alerts"),
+        GuidePage(news: "heads-up", introduced: "1.20.0",
+                  title: "A heads-up before every meeting",
+                  text: "Settings › Alerts › Heads-up alert adds an early alert 5 to 30 minutes before every meeting: on the Mac, and on the phone as a push that never rings. Dismiss it and the phone won't ring for that meeting.",
+                  picture: "An alert for Design review, as it first appears and opened, with Join, Snooze 5 Min and Dismiss.",
+                  art: .alert, guide: "alerts"),
+        GuidePage(news: "fixes", introduced: "1.20.0",
+                  title: "Fixes in this update",
+                  text: "Tapping ACK on the last \"Not acknowledged\" phone push now counts: the at-start alert no longer goes off after it.",
+                  picture: "A phone notification for Design review starting in 3 minutes, with ACK, Join Google Meet and Snooze 5m.",
+                  art: .phone),
     ]
 }
 
