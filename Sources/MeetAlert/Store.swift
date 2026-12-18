@@ -413,6 +413,16 @@ final class Store {
             "menuBarBuiltIn": c.menuBarModeBuiltIn.rawValue,
             "menuBarExternal": c.menuBarModeExternal.rawValue,
             "launchAtLogin": String(SMAppService.mainApp.status == .enabled),
+            "alertAtStart": String(c.alertMinutesBefore.contains(0)),
+            "alertEarly": String(c.alertMinutesBefore.contains { $0 > 0 }),
+            "lateCatchUp": c.lateAlertMinutes == 10 ? "default" : "custom",
+            "dismissMinutes": c.autoDismiss == .afterStart ? (c.autoDismissMinutes == 15 ? "default" : "custom") : "na",
+            "awayIdle": c.awayIdleSeconds == 120 ? "default" : "custom",
+            "urgentNear": c.urgentMinutesBefore.map(String.init) ?? "off",
+            "headsUp": c.headsUpMinutes.map(String.init) ?? "off",
+            "travelLead": c.travelLeadMinutes == 30 ? "default" : "custom",
+            "calendarsOn": c.calendarIds.map { UsageData.bucket($0.count) } ?? "all",
+            "calendarColors": UsageData.bucket(c.calendarColors.count),
         ]
     }
 

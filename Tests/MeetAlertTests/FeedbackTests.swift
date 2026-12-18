@@ -106,7 +106,12 @@ final class UsageDataTests: XCTestCase {
                                             "phoneFallback", "urgentAtDesk", "escalationDefault", "agenda", "ignoreAllDay",
                                             "ignoreKeywords", "ignoredSeries", "allCalendars", "calendarAccess", "styleUpcoming",
                                             "styleStarted", "styleUnanswered", "groupAlwaysExpanded", "menuBarBuiltIn",
-                                            "menuBarExternal", "launchAtLogin"])
+                                            "menuBarExternal", "launchAtLogin", "alertAtStart", "alertEarly", "lateCatchUp",
+                                            "dismissMinutes", "awayIdle", "urgentNear", "headsUp", "travelLead", "calendarsOn",
+                                            "calendarColors"])
+        // The kit adds the same install/update keys in every app; the app's own keys win on a clash.
+        XCTAssertTrue(Set((report["settings"] as? [String: String] ?? [:]).keys)
+            .isSuperset(of: ["installSource", "updateChecks"]))
         XCTAssertEqual(report["installAge"] as? String, "8-30")
         let text = String(data: try JSONSerialization.data(withJSONObject: report), encoding: .utf8)!
         XCTAssertFalse(text.contains("secret-topic"))

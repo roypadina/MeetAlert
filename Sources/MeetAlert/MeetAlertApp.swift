@@ -27,6 +27,7 @@ struct MeetAlertApp: App {
             UsageData.slug = "meetalert"
             UsageData.endpoint = { FeedbackWindow.app.endpoint }
             if ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1" { UsageData.blocked = true }
+            UsageData.start()
             store.start()
         }
     }

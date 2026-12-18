@@ -58,6 +58,7 @@ final class SettingsWindow {
 
     func show() {
         guard let store else { return }
+        if window?.isVisible != true { UsageData.count("settingsOpened") }  // a re-show of an open window is not an open
         if window == nil {
             let tabs = SettingsTabs()
             tabs.tabStyle = .toolbar
