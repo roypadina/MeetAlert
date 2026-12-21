@@ -126,7 +126,7 @@ enum AlertPanel {
                               hasPhysicalLocation: false, joinURL: URL(string: "https://meet.google.com/abc-defg-hij"),
                               seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
         show(m, alertKey: previewKey, styles: styles, sound: sound, escalated: state == .unanswered,
-             onAck: {}, onSnooze: { _ in }, onSnoozeStart: {}, onIgnore: {})
+             onAck: {}, onJoin: {}, onSnooze: { _ in }, onSnoozeStart: {}, onIgnore: {})
     }
 
     static var isPreviewShowing: Bool { items.contains { $0.key == previewKey } }
@@ -135,6 +135,7 @@ enum AlertPanel {
     static func show(_ m: Store.Meeting, alertKey: String, styles: [Store.AlertState: Store.AlertStyle] = [:],
                       sound: Bool = true, escalated: Bool = false,
                       onAck: @escaping () -> Void,
+                      onJoin: @escaping () -> Void,
                       onSnooze: @escaping (Int) -> Void,
                       onSnoozeStart: @escaping () -> Void,
                       onIgnore: @escaping () -> Void) {
@@ -151,7 +152,7 @@ enum AlertPanel {
                 try? await Task.sleep(for: .seconds(30))
                 // Stopped meanwhile (ACK, snooze, a newer offset of this meeting): no stale popup.
                 guard waitingForScreen.remove(alertKey) != nil else { return }
-                show(m, alertKey: alertKey, styles: styles, sound: sound, escalated: escalated, onAck: onAck, onSnooze: onSnooze, onSnoozeStart: onSnoozeStart, onIgnore: onIgnore)
+                show(m, alertKey: alertKey, styles: styles, sound: sound, escalated: escalated, onAck: onAck, onJoin: onJoin, onSnooze: onSnooze, onSnoozeStart: onSnoozeStart, onIgnore: onIgnore)
             }
             return
         }
@@ -170,7 +171,7 @@ enum AlertPanel {
             { dismiss(key: alertKey); action() }
         }
         let actions = RowActions(
-            onJoin: m.joinURL.map { url in closeThen { if alertKey != previewKey { NSWorkspace.shared.open(url) }; onAck() } },
+            onJoin: m.joinURL.map { url in closeThen { if alertKey != previewKey { NSWorkspace.shared.open(url) }; onJoin() } },
             onSnooze1: closeThen { onSnooze(1) },
             onSnooze5: closeThen { onSnooze(5) },
             onSnoozeStart: closeThen(onSnoozeStart),

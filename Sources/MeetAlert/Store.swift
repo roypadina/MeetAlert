@@ -946,6 +946,7 @@ final class Store {
         AlertPanel.block.always = config.groupAlwaysExpanded
         AlertPanel.show(m, alertKey: alertKey, styles: config.alertStyles,
             onAck: { [weak self] in self?.ack(alertKey) },
+            onJoin: { [weak self] in self?.ack(alertKey, joined: true) },
             onSnooze: { [weak self] minutes in self?.snooze(m, alertKey: alertKey, minutes: minutes) },
             onSnoozeStart: { [weak self] in self?.snoozeUntilStart(m, alertKey: alertKey) },
             onIgnore: { [weak self] in self?.ignoreForever(m) })
@@ -986,14 +987,15 @@ final class Store {
     /// every remaining offset is suppressed and pending snoozes for it are dropped.
     /// onMac: answered at the Mac (panel, menu, Join, URL). If an urgent push went out moments ago the
     /// phone may still be ringing, so tell it too (see Ntfy.macAck). Phone ACKs and auto-dismiss pass false.
-    func ack(_ key: String, onMac: Bool = true) {
+    /// joined: the user joined the call from MeetAlert, so even the heads-up alert ends the occurrence.
+    func ack(_ key: String, onMac: Bool = true, joined: Bool = false) {
         guard let at = key.lastIndex(of: "@") else { return stopAlert(key) }
         let meetingKey = String(key[..<at])
         if !key.hasSuffix("@dismissed") { UsageData.count(onMac ? "answeredMac" : "answeredPhone") }
         if onMac { quietPhone(meetingKey, body: "meetack \(Self.hashToken(key))") }
         lastUrgentPush[meetingKey] = nil
         stopAlerts(for: meetingKey)
-        if let offset = Int(key[key.index(after: at)...]), offset == config.headsUpMinutes,
+        if !joined, let offset = Int(key[key.index(after: at)...]), offset == config.headsUpMinutes,
            !config.alertMinutesBefore.contains(offset), config.alertMinutesBefore.contains(where: { $0 <= 0 }) {
             // Heads-up answered: skip the other before-start alerts and never ring the phone for this
             // occurrence, but the at-start alert still comes (quietly). Marking them alerted skips them.
@@ -1003,6 +1005,11 @@ final class Store {
             persisted.alertedKeys.insert("\(meetingKey)@dismissed")
         }
         saveState()
+    }
+
+    /// Join from the menu's Next Up row: ends this occurrence like a Join on its alert, also before any alert fired.
+    func join(_ m: Meeting) {
+        ack(showingAlerts.first { $0.meeting.key == m.key }?.key ?? "\(m.key)@dismissed", joined: true)
     }
 
     /// Answered on the Mac moments after an urgent push: the phone may still be ringing. Post the body the

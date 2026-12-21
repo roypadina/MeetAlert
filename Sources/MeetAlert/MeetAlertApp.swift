@@ -100,7 +100,7 @@ private struct MenuContent: View {
         if let alert = store.showingAlerts.first {
             Section("Current Alert") {
                 if let url = alert.meeting.joinURL {
-                    Button("Join \(Ntfy.provider(for: url))") { NSWorkspace.shared.open(url); store.ack(alert.key) }
+                    Button("Join \(Ntfy.provider(for: url))") { NSWorkspace.shared.open(url); store.ack(alert.key, joined: true) }
                 }
                 Button("Snooze 5 Minutes") { store.snooze(alert.meeting, alertKey: alert.key, minutes: 5) }
                 Button("Dismiss \(alert.meeting.title)") { store.ack(alert.key) }
@@ -130,10 +130,10 @@ private struct MenuContent: View {
             }
             ForEach(store.upcomingList) { m in
                 let row = "\(m.start.formatted(date: .omitted, time: .shortened))  \(m.title)"
-                // Meetings with an online link are clickable straight from the menu; joining here is
-                // just "open the link" — it does NOT ack the meeting, so the alert still fires later.
+                // Meetings with an online link are clickable straight from the menu; joining here
+                // ends this occurrence's alerts like a Join on its alert (the next occurrence still alerts).
                 if let url = m.joinURL {
-                    Button { NSWorkspace.shared.open(url) } label: {
+                    Button { NSWorkspace.shared.open(url); store.join(m) } label: {
                         Label("\(row)  — Join \(Ntfy.provider(for: url))", systemImage: "video")
                     }
                 } else {

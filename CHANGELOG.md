@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Joining a meeting from MeetAlert ends its alerts: Join on the alert, in the menu's Current Alert section or on the meeting in the menu's upcoming list. No more alerts, reminders or phone pushes for that meeting; joining from the heads-up alert no longer leaves a quiet at-start alert. Other meetings, and the next occurrence of a recurring one, still alert. Join on the phone push only opens the call (ntfy can't report it back).
 - Usage data (when on) also says how the app was installed (Homebrew or download), Sparkle's update settings, launches and whether the last run quit normally, how often Settings, the Guide and What's New are opened, and the timing settings (default or changed). README › Privacy lists every field.
 
 ## [1.20.0] - 2026-12-15

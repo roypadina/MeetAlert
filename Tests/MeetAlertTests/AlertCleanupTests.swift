@@ -103,6 +103,68 @@ final class AlertCleanupTests: XCTestCase {
         }
     }
 
+    func testJoinFromHeadsUpEndsTheMeetingAndLeavesOthersAlone() throws {
+        let m = meeting("joined", start: Date().addingTimeInterval(3600))
+        let other = meeting("other", start: m.start)
+        let key = "\(m.key)@10", otherKey = "\(other.key)@10"
+        let task = pendingTask(), otherTask = pendingTask()
+        try withStore(tasks: [key: task, otherKey: otherTask]) { store, url in
+            store.config.alertMinutesBefore = [3, 0]
+            store.config.headsUpMinutes = 10
+            store.showingAlerts = [(key, m), (otherKey, other)]
+            store.ack(key, joined: true)  // panel Join and the Current Alert menu's Join
+            let keys = try savedState(url).alertedKeys
+            XCTAssertTrue(keys.contains("\(m.key)@dismissed"))
+            XCTAssertFalse(keys.contains("\(m.key)@quiet"))  // not the heads-up Dismiss path
+            XCTAssertTrue(task.isCancelled)
+            XCTAssertFalse(otherTask.isCancelled)
+            XCTAssertEqual(store.showingAlerts.map(\.key), [otherKey])
+            var shown: [String] = []
+            store.presentPanelForTesting = { shown.append($0) }
+            for now in [m.start.addingTimeInterval(-180), m.start] {
+                store.processAlerts(m, now: now)
+                store.processAlerts(other, now: now)
+            }
+            XCTAssertEqual(shown, ["\(other.key)@3", "\(other.key)@0"])  // no more alerts for the joined one
+        }
+    }
+
+    func testJoinFromNextUpBeforeAnyAlertEndsOnlyThisOccurrence() throws {
+        let m = meeting("standup", series: "standup")
+        let next = meeting("standup", start: m.start.addingTimeInterval(24 * 3600), series: "standup")
+        try withStore { store, url in
+            store.config.alertMinutesBefore = [3, 0]
+            store.join(m)
+            XCTAssertTrue(try savedState(url).alertedKeys.contains("\(m.key)@dismissed"))
+            var shown: [String] = []
+            store.presentPanelForTesting = { shown.append($0) }
+            store.processAlerts(m, now: m.start.addingTimeInterval(-180))
+            store.processAlerts(m, now: m.start)
+            XCTAssertEqual(shown, [])
+            store.processAlerts(next, now: next.start.addingTimeInterval(-180))
+            XCTAssertEqual(shown, ["\(next.key)@3"])  // the next occurrence still alerts
+        }
+    }
+
+    func testJoinFromNextUpStopsTheShowingAlertAndItsSnooze() throws {
+        let m = meeting("live")
+        let key = "\(m.key)@3", task = pendingTask()
+        var state = Store.Persisted()
+        state.alertedKeys = [key]
+        state.snoozedUntil = ["\(m.key)@10": m.start]
+        try withStore(state: state, tasks: [key: task]) { store, url in
+            store.config.alertMinutesBefore = [3, 0]
+            store.config.headsUpMinutes = 10
+            store.showingAlerts = [(key, m)]
+            store.join(m)
+            XCTAssertTrue(task.isCancelled)
+            XCTAssertTrue(store.showingAlerts.isEmpty)
+            let saved = try savedState(url)
+            XCTAssertTrue(saved.snoozedUntil.isEmpty)
+            XCTAssertTrue(saved.alertedKeys.contains("\(m.key)@dismissed"))
+        }
+    }
+
     func testAckForgetsTheUrgentPushEitherWay() throws {
         let m = meeting("rang"), other = meeting("other")
         try withStore { store, _ in
