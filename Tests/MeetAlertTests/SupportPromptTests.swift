@@ -46,6 +46,13 @@ final class SupportPromptTests: XCTestCase {
         XCTAssertTrue(mayAsk(s, day: 376), "the first ask has rolled out of the window")
     }
 
+    func testShownButNeverAnsweredCountsAsSnooze() {
+        var s = SupportPromptState()
+        s.recordShown(install.addingTimeInterval(10 * day))
+        XCTAssertFalse(mayAsk(s, day: 10.1))
+        XCTAssertTrue(mayAsk(s, day: 24))
+    }
+
     func testOldStateWithoutSupportKeysStillDecodes() throws {
         let json = #"{"alertedKeys":["x|1@5"],"lastAgendaDay":"2026-11-12","supportPrompt":{"shownAt":[]}}"#
         let p = try JSONDecoder().decode(Store.Persisted.self, from: Data(json.utf8))
