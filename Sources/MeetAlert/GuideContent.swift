@@ -78,7 +78,7 @@ enum GuideApp {
                   art: .alert, guide: "alerts"),
         GuidePage(news: "fixes", introduced: "1.20.0", updated: "1.21.1", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "If MeetAlert quits or your Mac shuts down while the Ko-fi card is open, the card now waits two weeks before it comes back.",
+                  text: "Maintenance release: small internal fixes, nothing changes in how you use the app.",
                   picture: "A phone notification for Design review starting in 3 minutes, with ACK, Join Google Meet and Snooze 5m.",
                   art: .phone),
     ]
