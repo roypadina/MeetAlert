@@ -76,9 +76,9 @@ enum GuideApp {
                   text: "Settings › Alerts › Heads-up alert adds an early alert 5 to 30 minutes before every meeting: on the Mac, and on the phone as a push that never rings. Dismiss it and the phone won't ring for that meeting.",
                   picture: "An alert for Design review, as it first appears and opened, with Join, Snooze 5 Min and Dismiss.",
                   art: .alert, guide: "alerts"),
-        GuidePage(news: "fixes", introduced: "1.20.0",
+        GuidePage(news: "fixes", introduced: "1.20.0", updated: "1.21.1", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "Tapping ACK on the last \"Not acknowledged\" phone push now counts: the at-start alert no longer goes off after it.",
+                  text: "If MeetAlert quits or your Mac shuts down while the Ko-fi card is open, the card now waits two weeks before it comes back.",
                   picture: "A phone notification for Design review starting in 3 minutes, with ACK, Join Google Meet and Snooze 5m.",
                   art: .phone),
     ]
