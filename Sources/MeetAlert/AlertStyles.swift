@@ -17,8 +17,8 @@ struct PopupSourceTag: View {
     }
 }
 
-/// The three alert looks (Settings › Alert Style, one per AlertState), on the design system's three notification surfaces: Island in the
-/// header's colours, Capsule a round plain card, Hairline a plain card. The countdown tile, the urgency colours and the big Join are this
+/// The three alert looks (Settings › Alert Style, one per AlertState), on the design system's three notification surfaces: Island a small tab
+/// under the menu bar in the header's colours, Capsule a round plain card, Hairline a plain card. The countdown tile, the urgency colours and the big Join are this
 /// app's own: the shared notifications have no clock, and an alert must be louder than they are. Island and Capsule are one row, with Join,
 /// that opens on hover, on click (key), in the last minute, after the start and when escalated, so hover is never the only way in.
 extension AlertContent {
@@ -43,7 +43,7 @@ extension AlertContent {
                     metaRow()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                CountdownTile(numbers: countdown(remaining), urgency: loud(urgency), large: true)
+                CountdownTile(numbers: countdown(remaining), urgency: loud(urgency), size: .large)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken(urgency, countdown(remaining)) + ", " + metaWords)
@@ -54,6 +54,7 @@ extension AlertContent {
         .frame(width: state.style.expanded.width, height: state.style.expanded.height, alignment: .topLeading)
         .background(shape.fill(theme.surface))
         .overlay(alignment: .top) { if state.escalated { sweepLine(Theme.started) } }
+        .clipShape(shape)
         .modifier(CardEdge(shape: shape))
         .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shape))  // holds a restyle
         .onChange(of: state.escalated, initial: true) { _, escalated in pulsing = escalated && !reduceMotion }
@@ -67,15 +68,76 @@ extension AlertContent {
             .animation(pulsing ? .easeInOut(duration: 1.4).repeatForever(autoreverses: false) : nil, value: pulsing)
     }
 
-    // MARK: Island, Capsule
+    // MARK: Island
+
+    /// A small tab that hangs from the menu bar and opens downward, no wider. Closed: the meeting, the countdown and Join on one line. The
+    /// countdown and Join stay where they are when it opens; the title moves to its own line, whole, and the state takes its place.
+    func islandCard(_ urgency: Urgency, _ remaining: TimeInterval) -> some View {
+        let expanded = isExpanded(remaining)
+        let closed = state.style.collapsed!
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: PDRadius.island, bottomTrailingRadius: PDRadius.island, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            islandRow(urgency, remaining, expanded: expanded).frame(height: closed.height)
+            if expanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(meeting.title).font(PDType.font(15, .bold)).foregroundStyle(theme.ink).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)  // the row above says it
+                    metaRow(phoneAlerted: state.escalated)
+                    actions(urgency, skipPrimary: true).padding(.top, 5)
+                }
+                .padding(.top, 2).padding(.bottom, 12)
+                .transition(.opacity)
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 8)
+        .frame(width: closed.width, alignment: .topLeading)
+        .clipped()  // while it opens; clipped to the uneven shape, layered symbols draw white in light mode
+        // Escalation on Island: a signal glow, pulsing (fixed under Reduce Motion). On the background: around the card, not its buttons.
+        .background(shape.fill(theme.hero).modifier(CardEdge(shape: shape, glow: state.escalated ? Theme.started.opacity(pulsing ? 0.35 : 0.8) : nil)))
+        .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : nil, value: pulsing)
+        .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shape))
+        .animation(openAnimation, value: expanded)
+        .onChange(of: state.escalated, initial: true) { _, escalated in pulsing = escalated && !reduceMotion }
+    }
+
+    func islandRow(_ urgency: Urgency, _ remaining: TimeInterval, expanded: Bool) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if expanded {
+                    stateLine(urgency, short: true)
+                } else {
+                    PopupSourceTag()
+                    Text(meeting.title).font(PDType.heading).foregroundStyle(theme.ink).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                CountdownTile(numbers: countdown(remaining), urgency: loud(urgency), size: .line)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken(urgency, countdown(remaining)))
+            primaryButton(urgency, small: true)
+        }
+    }
+
+    /// The one filled action: Join, or Dismiss with nothing to join.
+    @ViewBuilder private func primaryButton(_ urgency: Urgency, small: Bool = false) -> some View {
+        if let onJoin {
+            Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
+                .signalButton(loud(urgency), small: small, tip: "Join the meeting")
+        } else {
+            Button("Dismiss", action: onDismiss)
+                .signalButton(loud(urgency), small: small, tip: "Done with this meeting, no more alerts")
+        }
+    }
+
+    // MARK: Capsule
 
     /// One row that opens downward. Its top stays put: the countdown and the one filled action (Join, or Dismiss with nothing to join)
     /// never move under the pointer.
-    func compactCard(_ urgency: Urgency, _ remaining: TimeInterval) -> some View {
-        let island = state.style == .island
+    func capsuleCard(_ urgency: Urgency, _ remaining: TimeInterval) -> some View {
         let expanded = isExpanded(remaining)
         let size = expanded ? state.style.expanded : state.style.collapsed!
-        let shape = RoundedRectangle(cornerRadius: island ? PDRadius.island : PDRadius.capsule, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: PDRadius.capsule, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             topRow(urgency, remaining, expanded: expanded)
                 .frame(height: AlertContent.rowHeight)
@@ -90,10 +152,9 @@ extension AlertContent {
         }
         .padding(.horizontal, 14)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .background(shape.fill(island ? AnyShapeStyle(theme.hero) : AnyShapeStyle(theme.surface)))
-        // Escalation on Island: a signal glow, pulsing (fixed under Reduce Motion).
-        .modifier(CardEdge(shape: shape, glow: island && state.escalated ? Theme.started.opacity(pulsing ? 0.35 : 0.8) : nil))
-        .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : nil, value: pulsing)
+        .background(shape.fill(theme.surface))
+        .clipShape(shape)
+        .modifier(CardEdge(shape: shape))
         .modifier(HoverOpen(hovering: $hovering, generation: $hoverGeneration, shape: shape))
         .animation(openAnimation, value: expanded)
         .onChange(of: state.escalated, initial: true) { _, escalated in pulsing = escalated && !reduceMotion }
@@ -106,7 +167,7 @@ extension AlertContent {
             HStack(spacing: 12) {
                 sign(size: 44)
                     // Escalation on Capsule: the bell pulses (static under Reduce Motion).
-                    .opacity(pulsing && state.style != .island ? 0.5 : 1)
+                    .opacity(pulsing ? 0.5 : 1)
                     .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : nil, value: pulsing)
                 VStack(alignment: .leading, spacing: 3) {
                     stateLine(urgency, short: true)
@@ -125,13 +186,7 @@ extension AlertContent {
     /// collapsed and keeps its slot (hidden) when open, where the full row takes over.
     private func topButtons(_ urgency: Urgency, expanded: Bool) -> some View {
         HStack(spacing: PDSpace.gap) {
-            if let onJoin {
-                Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
-                    .signalButton(loud(urgency), tip: "Join the meeting")
-            } else {
-                Button("Dismiss", action: onDismiss)
-                    .signalButton(loud(urgency), tip: "Done with this meeting, no more alerts")
-            }
+            primaryButton(urgency)
             Menu {
                 Button("Snooze 5 Minutes", action: onSnooze5)
                 Button("Snooze 1 Minute", action: onSnooze1)
@@ -260,21 +315,26 @@ extension AlertContent {
 private struct CountdownTile: View {
     let numbers: (big: String, unit: String)
     let urgency: Urgency
-    var large = false
+    enum Size { case line, row, large }
+    /// `.line`: on the Island's one line, number and unit side by side.
+    var size = Size.row
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: large ? 0 : -2) {
-            Text(numbers.big).font(PDType.font(large ? 36 : 26, .heavy).monospacedDigit())
+        let line = size == .line, large = size == .large
+        let layout = line ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 3)) : AnyLayout(VStackLayout(spacing: large ? 0 : -2))
+        layout {
+            Text(numbers.big).font(PDType.font(line ? 17 : large ? 36 : 26, .heavy).monospacedDigit())
                 .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
                 .animation(.snappy, value: numbers.big)
             if !numbers.unit.isEmpty { Text(numbers.unit).font(PDType.font(large ? 13 : 11, .bold)) }
         }
-        .lineLimit(1).minimumScaleFactor(0.6)
+        .lineLimit(1).minimumScaleFactor(line ? 1 : 0.6)
+        .fixedSize(horizontal: line, vertical: false)
         .foregroundStyle(urgency.onSignal)
-        .padding(.horizontal, 6)
-        .frame(width: large ? 92 : 70, height: large ? 76 : 52)
-        .background(RoundedRectangle(cornerRadius: PDRadius.inner, style: .continuous).fill(urgency.signal))
+        .padding(.horizontal, line ? 8 : 6)
+        .frame(width: line ? nil : large ? 92 : 70, height: line ? 26 : large ? 76 : 52)
+        .background(RoundedRectangle(cornerRadius: line ? PDRadius.chip : PDRadius.inner, style: .continuous).fill(urgency.signal))
     }
 }
 
@@ -287,7 +347,6 @@ private struct CardEdge<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .clipShape(shape)
             .overlay(shape.strokeBorder(contrast == .increased ? theme.ink : theme.stroke, lineWidth: contrast == .increased ? 2 : 1))
             .shadow(color: glow ?? .clear, radius: 14, y: 4)
             .shadow(color: theme.shadow, radius: 10, y: 8)  // lower than the package's: the window ends at the menu bar

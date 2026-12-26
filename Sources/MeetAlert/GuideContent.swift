@@ -58,7 +58,7 @@ enum GuideApp {
                   picture: "The first page of the MeetAlert Guide.", art: .alert, guide: "alerts"),
         GuidePage(news: "alert-styles", introduced: "1.15.0",
                   title: "Three new alert styles",
-                  text: "Alerts now come in three styles. Island is one row in soft colours, Capsule a rounded one-row card and Hairline a flat card. Island and Capsule open when you point at them.",
+                  text: "Alerts now come in three styles. Island is a small tab under the menu bar, Capsule a rounded one-row card and Hairline a flat card. Island and Capsule open when you point at them.",
                   picture: "The same alert as an Island, a Capsule and a Hairline, side by side.", art: .styles,
                   guide: "alert-style"),
         GuidePage(news: "alert-style-per-case", introduced: "1.15.0",
@@ -124,7 +124,7 @@ struct GuidePicture: View {
         return AlertContent(meeting: meeting, state: state, forceExpanded: open, fixedNow: now,
                             onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
             .disabled(true)
-            .padding(.top, -Store.AlertStyle.topInset)
+            .padding(.top, -state.style.topInset)
             .frame(width: size.width, height: size.height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
@@ -173,7 +173,7 @@ struct GuidePicture: View {
     /// What's New hero: one alert in each style, open, with its name and one short line.
     private var styles: some View {
         HStack(alignment: .top, spacing: 10) {
-            ForEach([(Store.AlertStyle.island, "One row in soft colours that opens up"),
+            ForEach([(Store.AlertStyle.island, "A small tab under the menu bar"),
                      (.capsule, "A rounded one-row card that opens up"),
                      (.hairline, "A flat card, always open")], id: \.0) { style, line in
                 VStack(spacing: 6) {

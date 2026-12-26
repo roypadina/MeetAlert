@@ -199,8 +199,8 @@ One instrument: a live countdown, and a colour that changes with urgency rather 
 
 | Style | Look | Default for |
 |---|---|---|
-| **Island** | one row in soft colours under the menu bar (icon, state, title, countdown, Join) that opens into the full alert | before the meeting |
-| **Capsule** | the same row as a plain, rounder card, opening into the full row of actions | after it starts |
+| **Island** | a small tab under the menu bar (title, countdown, Join) that opens downward into the full alert | before the meeting |
+| **Capsule** | a rounded card with the state, title, countdown and Join, opening into the full row of actions | after it starts |
 | **Hairline** | a plain card with a bigger countdown, always open | when unanswered |
 
 Island and Capsule open when you point at them or click them, in the last minute, once the meeting

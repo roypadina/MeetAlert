@@ -56,7 +56,7 @@ struct AlertStyleTab: View {
                     }
                 }
             } footer: {
-                Text("Each style is for one alert on its own. Hairline is a flat card. Capsule is a rounded one-row card and Island is a one-row card in soft colours. Before the meeting Capsule and Island stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
+                Text("Each style is for one alert on its own. Hairline is a flat card. Capsule is a rounded one-row card and Island is a small tab under the menu bar. Before the meeting Capsule and Island stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
             }
             Section {
                 Picker("Alerts in a group", selection: $store.config.groupAlwaysExpanded) {

@@ -51,12 +51,26 @@ private final class KeyablePanel: NSPanel {
 /// through fully transparent pixels (spike 2026-12-09), so the empty area never blocks what is below.
 /// Never set `ignoresMouseEvents`: setting it, even to false, turns that per-pixel pass-through off.
 extension Store.AlertStyle {
-    var expanded: CGSize { CGSize(width: 580, height: self == .hairline ? 166 : 144) }
-    var collapsed: CGSize? { self == .hairline ? nil : CGSize(width: 580, height: AlertContent.rowHeight) }
+    /// The card at its most: an Island with a one-line title is lower.
+    var expanded: CGSize {
+        switch self {
+        case .hairline: CGSize(width: 580, height: 166)
+        case .capsule: CGSize(width: 580, height: 144)
+        case .island: CGSize(width: 460, height: 148)
+        }
+    }
+
+    var collapsed: CGSize? {
+        switch self {
+        case .hairline: nil
+        case .capsule: CGSize(width: 580, height: AlertContent.rowHeight)
+        case .island: CGSize(width: 460, height: 40)  // small on purpose (Roy)
+        }
+    }
 
     static let inset: CGFloat = 28     // sides and bottom
-    static let topInset: CGFloat = 12  // the gap to the menu bar
-    var panelSize: CGSize { CGSize(width: expanded.width + 2 * Self.inset, height: expanded.height + Self.topInset + Self.inset) }
+    var topInset: CGFloat { self == .island ? 0 : 12 }  // the gap to the menu bar: an Island hangs from it
+    var panelSize: CGSize { CGSize(width: expanded.width + 2 * Self.inset, height: expanded.height + topInset + Self.inset) }
 }
 
 /// Floating, non-activating panel that stays up until the user acts on it. One alert shows alone in its style
@@ -532,14 +546,15 @@ struct AlertContent: View {
                 } else {
                     switch state.style {
                     case .hairline: hairlineCard(urgency, remaining)
-                    case .capsule, .island: compactCard(urgency, remaining)
+                    case .capsule: capsuleCard(urgency, remaining)
+                    case .island: islandCard(urgency, remaining)
                     }
                 }
             }
             .onChange(of: remaining <= 60, initial: true) { _, last in state.lastMinute = last }
             .onChange(of: remaining <= 0, initial: true) { _, started in state.started = started }
         }
-        .padding(.top, row == nil ? Store.AlertStyle.topInset : 0)
+        .padding(.top, row == nil ? state.style.topInset : 0)
         .frame(width: row == nil ? state.style.panelSize.width : nil, height: row == nil ? state.style.panelSize.height : nil, alignment: .top)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state.style)
         .onChange(of: state.style) { hovering = false }
@@ -630,19 +645,22 @@ struct AlertContent: View {
 /// `.borderedProminent` button would render in its gray inactive look.
 private struct SignalButtonStyle: ButtonStyle {
     let urgency: Urgency
+    /// On the Island's one line.
+    let small: Bool
 
-    func makeBody(configuration: Configuration) -> some View { Face(cfg: configuration, urgency: urgency) }
+    func makeBody(configuration: Configuration) -> some View { Face(cfg: configuration, urgency: urgency, small: small) }
 
     private struct Face: View {
         let cfg: Configuration
         let urgency: Urgency
+        let small: Bool
         @State private var hover = false
 
         var body: some View {
             cfg.label
-                .font(PDType.font(14, .bold)).lineLimit(1)
-                .padding(.horizontal, 16)
-                .frame(height: 34).fixedSize()  // never cut
+                .font(PDType.font(small ? 13 : 14, .bold)).lineLimit(1)
+                .padding(.horizontal, small ? 11 : 16)
+                .frame(height: small ? 28 : 34).fixedSize()  // never cut
                 .foregroundStyle(urgency.onSignal)
                 .background(Capsule().fill(urgency.signal))
                 // Hover never brightens the filled button: its words would lose contrast.
@@ -656,5 +674,5 @@ private struct SignalButtonStyle: ButtonStyle {
 }
 
 extension View {
-    func signalButton(_ urgency: Urgency, tip: String) -> some View { buttonStyle(SignalButtonStyle(urgency: urgency)).pdTip(tip) }
+    func signalButton(_ urgency: Urgency, small: Bool = false, tip: String) -> some View { buttonStyle(SignalButtonStyle(urgency: urgency, small: small)).pdTip(tip) }
 }

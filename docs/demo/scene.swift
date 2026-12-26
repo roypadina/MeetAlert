@@ -41,11 +41,11 @@ private let clock943 = "Thu Oct 30 9:43 AM"
 
 private let W = Demo.size.width, H = Demo.size.height
 // The default style before a meeting is Island (Store.AlertState.upcoming.defaultStyle): AlertPanel.frames(for:screen:) puts its
-// panel under the menu bar, centred; the panel frame includes a transparent inset for the view's own shadow and the gap to the menu bar.
+// panel flush under the menu bar, centred; the panel frame includes a transparent inset for the view's own shadow.
 private let island = Store.AlertStyle.island
 private let panelOrigin = CGPoint(x: W / 2 - island.panelSize.width / 2, y: Demo.barHeight)
-private let islandTab = CGPoint(x: panelOrigin.x + island.panelSize.width / 2, y: panelOrigin.y + 60)  // on the closed row
-private let joinButton = CGPoint(x: panelOrigin.x + 507, y: panelOrigin.y + 50)  // centre of "Join", closed and open
+private let islandTab = CGPoint(x: panelOrigin.x + island.panelSize.width / 2, y: panelOrigin.y + 20)  // centre of the closed tab
+private let joinButton = CGPoint(x: panelOrigin.x + 440, y: panelOrigin.y + 20)  // centre of "Join", closed and open
 
 /// The alert as AlertPanel shows it: collapsed (pointer away) or open (hover), with the default style ladder.
 @MainActor private func alertImage(open: Bool) -> CGImage {
@@ -100,8 +100,8 @@ private let joinButton = CGPoint(x: panelOrigin.x + 507, y: panelOrigin.y + 50) 
         return c.image
     }
 
-    // 3. the alert: AlertPanel.show animates alpha + a 14 pt slide over 0.28 s; Island starts as one row
-    let s3 = Scene(name: "alert", duration: 3.0, caption: "An Island waits at the top of the screen") { t in
+    // 3. the alert: AlertPanel.show animates alpha + a 14 pt slide over 0.28 s; Island starts as a small tab
+    let s3 = Scene(name: "alert", duration: 3.0, caption: "A small Island waits at the top of the screen") { t in
         let c = Canvas()
         c.menuBar(app: in3, clock: clock943)
         let slide = easeOut(ramp(t, 0.35, 0.63))

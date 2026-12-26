@@ -41,12 +41,12 @@ final class ScreenshotTests: XCTestCase {
         let dir = Self.repo.appendingPathComponent("build/popup-styles")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let states: [(name: String, offset: TimeInterval, escalated: Bool)] =
-            [("upcoming", 160, false), ("imminent", 40, false), ("started", -150, false), ("escalated", 160, true), ("worst", 160, true)]
+            [("upcoming", 160, false), ("imminent", 40, false), ("started", -150, false), ("escalated", 160, true), ("worst", 160, true), ("long", 160, false)]
         var rows: [String] = []
         for style in Store.AlertStyle.allCases {
             for st in states {
                 // Compact styles are only ever collapsed while upcoming and unanswered (see AlertContent.isExpanded).
-                let forms = style.collapsed != nil && st.name == "upcoming" ? ["c", "x"] : ["x"]
+                let forms = style.collapsed != nil && !st.escalated && st.offset > 60 ? ["c", "x"] : ["x"]
                 var cells: [String] = []
                 for form in forms {
                     for dark in [false, true] {
@@ -56,7 +56,7 @@ final class ScreenshotTests: XCTestCase {
                         state.started = st.offset <= 0
                         state.escalated = st.escalated
                         // "worst": long title + calendar, Teams link, a series, escalated.
-                        let worst = st.name == "worst"
+                        let worst = st.name == "worst" || st.name == "long"
                         let meeting = Store.Meeting(key: "d", title: worst ? "Quarterly planning sync with the platform, design and partner integrations teams" : "Design review",
                                                     start: start, end: start.addingTimeInterval(1800), hasPhysicalLocation: false,
                                                     joinURL: URL(string: worst ? "https://teams.microsoft.com/l/meetup-join/abc" : "https://meet.google.com/abc-defg-hij"),
@@ -67,8 +67,8 @@ final class ScreenshotTests: XCTestCase {
                         let rep = try png(view, size: style.panelSize, name: name, dark: dark, dir: dir)
                         if form == "c", let collapsed = style.collapsed {
                             // Click-through guard: the area only the expanded shape covers must be fully transparent.
-                            let probe = style == .island ? NSPoint(x: Store.AlertStyle.inset + 10, y: style.panelSize.height - Store.AlertStyle.topInset - collapsed.height - 50)
-                                                         : NSPoint(x: style.panelSize.width / 2, y: style.panelSize.height - Store.AlertStyle.topInset - collapsed.height - 60)
+                            let probe = style == .island ? NSPoint(x: Store.AlertStyle.inset + 10, y: style.panelSize.height - style.topInset - collapsed.height - 50)
+                                                         : NSPoint(x: style.panelSize.width / 2, y: style.panelSize.height - style.topInset - collapsed.height - 60)
                             let alpha = rep.colorAt(x: Int(probe.x * 2), y: Int((style.panelSize.height - probe.y) * 2))?.alphaComponent ?? 1
                             XCTAssertEqual(alpha, 0, "\(name): collapsed panel paints outside its shape, clicks there would not pass through")
                         }
