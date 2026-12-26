@@ -1,5 +1,4 @@
 import AppKit
-import EventKit
 import PadinaDesignSystem
 import SwiftUI
 
@@ -368,7 +367,7 @@ struct CalendarsTab: View {
             } else {
                 ForEach(groups, id: \.title) { group in
                     Section(group.title) {
-                        ForEach(group.calendars, id: \.calendarIdentifier) { cal in
+                        ForEach(group.calendars) { cal in
                             HStack {
                                 Toggle(cal.title, isOn: Binding(
                                     get: { isEnabled(cal) },
@@ -395,25 +394,25 @@ struct CalendarsTab: View {
         }
     }
 
-    private func colorBinding(_ cal: EKCalendar) -> Binding<Color> {
+    private func colorBinding(_ cal: Store.CalendarInfo) -> Binding<Color> {
         Binding(
             get: { Color(nsColor: store.colorFor(cal) ?? .systemGray) },
-            set: { store.config.calendarColors[cal.calendarIdentifier] = NSColor($0).hexString }
+            set: { store.config.calendarColors[cal.id] = NSColor($0).hexString }
         )
     }
 
-    private func isEnabled(_ cal: EKCalendar) -> Bool {
+    private func isEnabled(_ cal: Store.CalendarInfo) -> Bool {
         guard let ids = store.config.calendarIds else { return true }
-        return ids.contains(cal.calendarIdentifier)
+        return ids.contains(cal.id)
     }
 
-    private func toggle(_ cal: EKCalendar) {
+    private func toggle(_ cal: Store.CalendarInfo) {
         let allIds = store.allCalendarIds()
         var ids = Set(store.config.calendarIds ?? allIds)
-        if ids.contains(cal.calendarIdentifier) {
-            ids.remove(cal.calendarIdentifier)
+        if ids.contains(cal.id) {
+            ids.remove(cal.id)
         } else {
-            ids.insert(cal.calendarIdentifier)
+            ids.insert(cal.id)
         }
         store.config.calendarIds = (ids == Set(allIds)) ? nil : Array(ids)
     }

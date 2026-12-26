@@ -35,6 +35,13 @@ final class Store {
         var id: String { key }
     }
 
+    /// What Settings shows of a calendar.
+    struct CalendarInfo: Identifiable {
+        let id: String
+        let title: String
+        let color: NSColor?  // the calendar's own macOS colour
+    }
+
     enum AutoDismiss: String, Codable, CaseIterable {
         case meetingEnd, afterStart, never
     }
@@ -263,6 +270,9 @@ final class Store {
     var feedbackCardShowing = false  // same, for the "tell me what's missing" card
 
     private let testMode = ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1"
+    // Test mode only: invented calendars and meetings for Settings, since it never opens EventKit.
+    @ObservationIgnored var sampleCalendars: [(title: String, calendars: [CalendarInfo])] = []
+    @ObservationIgnored var sampleWeek: [Meeting] = []
     @ObservationIgnored private lazy var ekStore = EKEventStore()  // never touched in test mode
     var config = Config() {  // Settings GUI + config.json both write here
         didSet { saveConfig(keychain: oldValue.ntfyToken != config.ntfyToken || oldValue.ntfyFallbackURL != config.ntfyFallbackURL) }
@@ -685,7 +695,8 @@ final class Store {
     /// unticking one calendar doesn't drop every other account's calendars from the selection) and
     /// as the fallback when a saved `calendarIds` no longer resolves to anything real.
     func allCalendarIds() -> [String] {
-        guard !testMode, !calendarAccessDenied else { return [] }
+        guard !calendarAccessDenied else { return [] }
+        guard !testMode else { return sampleCalendars.flatMap { $0.calendars.map(\.id) } }
         return ekStore.calendars(for: .event).map(\.calendarIdentifier)
     }
 
@@ -775,12 +786,20 @@ final class Store {
         return calendar.color
     }
 
-    /// Calendars grouped by source, for the Settings calendar checklist. Empty in test mode or when access is denied.
-    func calendarsBySource() -> [(title: String, calendars: [EKCalendar])] {
-        guard !testMode, !calendarAccessDenied else { return [] }
+    /// The same for a calendar as Settings lists it.
+    func colorFor(_ calendar: CalendarInfo) -> NSColor? {
+        config.calendarColors[calendar.id].flatMap { NSColor(hex: $0) } ?? calendar.color
+    }
+
+    /// Calendars grouped by source, for the Settings calendar checklist. Empty when access is denied.
+    func calendarsBySource() -> [(title: String, calendars: [CalendarInfo])] {
+        guard !calendarAccessDenied else { return [] }
+        guard !testMode else { return sampleCalendars }
         let grouped = Dictionary(grouping: ekStore.calendars(for: .event), by: { $0.source.sourceIdentifier })
         return grouped.values
-            .compactMap { cals in cals.first.map { (title: $0.source.title, calendars: cals) } }
+            .compactMap { cals in
+                cals.first.map { (title: $0.source.title, calendars: cals.map { CalendarInfo(id: $0.calendarIdentifier, title: $0.title, color: $0.color) }) }
+            }
             .sorted { $0.title < $1.title }
     }
 
@@ -1099,7 +1118,8 @@ final class Store {
 
     /// Next 7 days of not-yet-ignored meetings, for the Settings pre-ignore picker.
     func upcomingWeek() -> [Meeting] {
-        guard !testMode, !calendarAccessDenied else { return [] }
+        guard !calendarAccessDenied else { return [] }
+        guard !testMode else { return applyIgnores(sampleWeek) }
         let now = Date()
         return applyIgnores(fetchMeetings(from: now, to: now.addingTimeInterval(7 * 24 * 3600)))
             .sorted { $0.start < $1.start }

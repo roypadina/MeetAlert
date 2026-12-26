@@ -94,7 +94,8 @@ struct SupportBox: View {
 
 /// Settings > Alerts and the welcome window (MBX-17): user action only, status re-read on activation.
 struct LaunchAtLoginToggle: View {
-    @State private var status = SMAppService.mainApp.status
+    static var readStatus: () -> SMAppService.Status = { SMAppService.mainApp.status }  // tests draw each state
+    @State private var status = LaunchAtLoginToggle.readStatus()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -102,7 +103,7 @@ struct LaunchAtLoginToggle: View {
                 get: { status == .enabled },
                 set: { on in
                     try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                    status = SMAppService.mainApp.status
+                    status = Self.readStatus()
                 }))
             if status == .requiresApproval {
                 Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
@@ -111,7 +112,7 @@ struct LaunchAtLoginToggle: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            status = SMAppService.mainApp.status  // the user may change it in System Settings
+            status = Self.readStatus()  // the user may change it in System Settings
         }
     }
 }

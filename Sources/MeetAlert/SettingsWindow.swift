@@ -59,7 +59,12 @@ final class SettingsWindow {
     func show() {
         guard let store else { return }
         if window?.isVisible != true { UsageData.count("settingsOpened") }  // a re-show of an open window is not an open
-        if window == nil {
+        if window == nil { window = makeWindow(store) }
+        if let window { AccessoryWindows.shared.show(window) }
+    }
+
+    /// Built but not shown, so tests can draw it offscreen.
+    func makeWindow(_ store: Store) -> NSWindow {
             let tabs = SettingsTabs()
             tabs.tabStyle = .toolbar
             // Each pane gets its own height (SET-8): grouped forms have no intrinsic height.
@@ -81,9 +86,7 @@ final class SettingsWindow {
             w.standardWindowButton(.zoomButton)?.isEnabled = false
             w.center()
             w.setFrameAutosaveName("SettingsWindow")
-            window = w
-        }
-        if let window { AccessoryWindows.shared.show(window) }
+            return w
     }
 
     private func add(_ tabs: NSTabViewController, _ label: String, _ symbol: String, _ pane: some View, height: CGFloat) {
