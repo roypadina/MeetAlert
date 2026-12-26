@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - A new look for every alert, shared with the author's other menu-bar apps: a bigger countdown on its own colour (teal, amber in the last minute, red once it starts or goes unanswered), the meeting's title on two lines when it is long, and Join visible on the small Island without opening it. The group of several alerts, Settings, Welcome and About match it. The alert's buttons now have tooltips. Styles, settings and timing work as before.
+- Settings has its pages in a sidebar instead of tabs, in the same look and with the current macOS switches, pop-ups and buttons. Same settings, words and defaults; the window reopens on the page you left and can be made taller.
 
 ## [1.21.1] - 2026-12-25
 

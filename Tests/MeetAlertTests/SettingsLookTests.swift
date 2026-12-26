@@ -29,14 +29,14 @@ final class SettingsLookTests: XCTestCase {
         _ = Self.drawAsFront
         configDir = FileManager.default.temporaryDirectory.appendingPathComponent("meetalert-settings-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
-        for key in ["settingsTab", "usageDataEnabled"] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in ["settingsTab", "usageDataEnabled", "NSWindow Frame SettingsWindow"] { UserDefaults.standard.removeObject(forKey: key) }
         UsageData.endpoint = { "http://127.0.0.1:8787" }  // shows the Usage Data switch; blocked under XCTest, so nothing is sent
         LaunchAtLoginToggle.readStatus = { .notRegistered }
     }
 
     private func cleanUp() {
         LaunchAtLoginToggle.readStatus = { SMAppService.mainApp.status }
-        for key in ["settingsTab", "usageDataEnabled"] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in ["settingsTab", "usageDataEnabled", "NSWindow Frame SettingsWindow"] { UserDefaults.standard.removeObject(forKey: key) }
         try? FileManager.default.removeItem(at: configDir)
     }
 
@@ -161,6 +161,83 @@ final class SettingsLookTests: XCTestCase {
     private func say(_ line: String) {
         print(line)
         fflush(stdout)
+    }
+
+    /// The sidebar takes a page away when another is opened: alert times still being typed are kept.
+    func testAlertTimesAreKeptWhenThePageIsLeft() throws {
+        try prepare()
+        defer { cleanUp() }
+        _ = NSApplication.shared
+        let store = try store(empty: true)
+        UserDefaults.standard.set("Alerts", forKey: SettingsRoot.pageKey)
+        let window = SettingsWindow.shared.makeWindow(store)
+        window.setFrameAutosaveName("")
+        defer { window.contentView = nil }
+        wait(0.5)
+        let field = try XCTUnwrap(fields(window.contentView!).first)
+        type("12, 4", into: field, in: window)
+        XCTAssertEqual(store.config.alertMinutesBefore, [3, 0], "not saved while typing")
+        UserDefaults.standard.set("Menu Bar", forKey: SettingsRoot.pageKey)
+        wait(0.5)
+        XCTAssertEqual(store.config.alertMinutesBefore, [12, 4])
+    }
+
+    /// The README's two Settings pictures: `RENDER_SCREENSHOTS=1 MEETALERT_TEST=1 swift test --filter testRenderReadmeSettings`.
+    func testRenderReadmeSettings() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["RENDER_SCREENSHOTS"] == "1", "dev-only")
+        try prepare()
+        defer { cleanUp() }
+        _ = NSApplication.shared
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/screenshots")
+        let store = try store()
+        NSApp.appearance = NSAppearance(named: .aqua)
+        defer { NSApp.appearance = nil }
+        try settings("Alerts", store, "settings-alerts", dir)
+        try settings("Phone", store, "settings-phone", dir)
+    }
+
+    /// The window is a new one: Edit > Undo must still bring an ignored meeting back.
+    func testStopIgnoringCanBeUndone() throws {
+        try prepare()
+        defer { cleanUp() }
+        _ = NSApplication.shared
+        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        let store = try store(empty: true)
+        store.ignoreSeries(meeting("Focus time", inHours: 8, series: "series-focus"))
+        UserDefaults.standard.set("Ignore", forKey: SettingsRoot.pageKey)
+        let window = SettingsWindow.shared.makeWindow(store)
+        window.setFrameAutosaveName("")
+        defer { window.contentView = nil }
+        wait(0.6)
+        XCTAssertTrue(press("Stop Ignoring", in: window.contentView!))
+        wait(0.3)
+        XCTAssertEqual(store.ignoredEntries().count, 0)
+        XCTAssertEqual(window.undoManager?.undoActionName, "Stop Ignoring")
+        window.undoManager?.undo()
+        XCTAssertEqual(store.ignoredEntries().map(\.id), ["series-focus"])
+    }
+
+    /// The field saves at every key: a comma or a space typed on the way must not be taken back.
+    func testKeywordsKeepTheirCommasAsTheyAreTyped() throws {
+        try prepare()
+        defer { cleanUp() }
+        _ = NSApplication.shared
+        let store = try store(empty: true)
+        let host = NSHostingView(rootView: IgnoreTab(store: store).frame(width: 580, height: 900))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 580, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil }
+        wait(0.5)
+        let field = try XCTUnwrap(fields(host).first)
+        window.makeFirstResponder(field)
+        for character in "focus, lunch" {
+            (field.currentEditor() as? NSTextView)?.insertText(String(character), replacementRange: NSRange(location: NSNotFound, length: 0))
+            wait(0.05)
+        }
+        say("field shows: \(field.stringValue) | stored: \(store.config.ignoreKeywords)")
+        XCTAssertEqual(store.config.ignoreKeywords, ["focus", "lunch"])
     }
 
     // MARK: - Stored values

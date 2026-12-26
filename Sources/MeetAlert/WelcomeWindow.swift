@@ -95,24 +95,42 @@ struct SupportBox: View {
 /// Settings > Alerts and the welcome window (MBX-17): user action only, status re-read on activation.
 struct LaunchAtLoginToggle: View {
     static var readStatus: () -> SMAppService.Status = { SMAppService.mainApp.status }  // tests draw each state
+    static let moveFirst = "Move MeetAlert to Applications to open it at login."
     @State private var status = LaunchAtLoginToggle.readStatus()
+    var inSettings = false  // a line of a Settings group
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Open at Login", isOn: Binding(
-                get: { status == .enabled },
-                set: { on in
-                    try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                    status = Self.readStatus()
-                }))
-            if status == .requiresApproval {
-                Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
-            } else if status == .notFound {
-                Text("Move MeetAlert to Applications to open it at login.").font(.callout).foregroundStyle(.secondary)
+        Group {
+            if inSettings {
+                PDToggle("Open at Login", caption: status == .notFound ? Self.moveFirst : "", isOn: isOn)
+                if status == .requiresApproval {
+                    PDBlock { allow.buttonStyle(PDButtonStyle(small: true)) }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Open at Login", isOn: isOn)
+                    if status == .requiresApproval {
+                        allow
+                    } else if status == .notFound {
+                        Text(Self.moveFirst).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             status = Self.readStatus()  // the user may change it in System Settings
         }
+    }
+
+    private var isOn: Binding<Bool> {
+        Binding(get: { status == .enabled },
+                set: { on in
+                    try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                    status = Self.readStatus()
+                })
+    }
+
+    private var allow: some View {
+        Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
     }
 }
