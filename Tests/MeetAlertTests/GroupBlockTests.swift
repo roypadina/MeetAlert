@@ -42,9 +42,9 @@ final class GroupBlockTests: XCTestCase {
     func testAtMostFiveRowsThenMore() {
         let closed = Array(repeating: false, count: 7)
         XCTAssertEqual(L.shown(closed, room: 10_000), 5)
-        XCTAssertEqual(L.height(closed, shown: 5), L.header + 5 * (L.divider + L.row) + L.divider + L.more)
+        XCTAssertEqual(L.height(closed, shown: 5), L.header + 5 * (L.gap + L.row) + L.gap + L.more)
         XCTAssertEqual(L.shown([false, false, false], room: 10_000), 3)
-        XCTAssertEqual(L.height([false, false, false], shown: 3), L.header + 3 * (L.divider + L.row))  // no "+N more"
+        XCTAssertEqual(L.height([false, false, false], shown: 3), L.header + 3 * (L.gap + L.row))  // no "+N more"
     }
 
     func testTheBlockFitsTheVisibleFrame() {

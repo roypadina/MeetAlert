@@ -464,7 +464,7 @@ final class Store {
     func presentFeedbackCard(record: Bool = true) {
         guard !feedbackCardShowing, !supportPromptShowing else { return }
         feedbackCardShowing = true
-        FeedbackCardPanel.show(appName: "MeetAlert", accent: Theme.calm, onAccent: Theme.onSignal, hasRelay: !FeedbackWindow.app.endpoint.isEmpty,
+        FeedbackCardPanel.show(appName: "MeetAlert", accent: Theme.look.accent, onAccent: Theme.look.onAccent, hasRelay: !FeedbackWindow.app.endpoint.isEmpty,
                                giveUp: { SupportPanel.idleSeconds() > 120 || SupportPanel.micInUse() },
                                onAnswer: { [weak self] answer in self?.answerFeedbackCard(answer, record: record) },
                                onClosed: { [weak self] in self?.feedbackCardShowing = false })

@@ -59,7 +59,7 @@ brew install --cask roypadina/tap/meetalert
 - **Multiple alerts per meeting** at whatever offsets you configure — minutes before, at start, or after (a late nag) — not just one.
 - **Desktop popup** that stays on screen until you act on it or the meeting ends (Auto-dismiss in Settings: meeting end, minutes after start, or Never) — no silently missed alert — shown on whichever display your mouse is on.
 - **Three alert styles, one per moment** — **Island**, **Capsule** and **Hairline**. By default an alert starts as a small Island at the top of the screen, opens as a Capsule when the meeting starts and becomes a Hairline if it goes unanswered. **Settings → Alert Style** picks the style for each of those moments, with Preview and Restore Defaults.
-- **Live countdown that changes colour as it gets close** — ticking minutes, then seconds, then how late you are, in cyan → amber → coral, plus a pulsing bell or glow once escalation has pinged your phone. State is always spelled out in words and icons too, never colour alone.
+- **Live countdown that changes colour as it gets close** — ticking minutes, then seconds, then how late you are, in teal → amber → red, plus a pulsing bell or glow once escalation has pinged your phone. State is always spelled out in words and icons too, never colour alone.
 - **A colour per calendar** — each alert shows its calendar's name and colour dot, starting from the colour macOS already uses in Calendar.app and overridable per calendar in Settings → Calendars.
 - **Never grabs your keyboard** — the popup has no keyboard shortcuts and never steals focus from the app you're typing in, so typing can't act on an alert by accident. For the keyboard, the menu bar menu's **Current Alert** section has Join, Snooze 5 Minutes and Dismiss.
 - **One-tap Join** — a prominent Join button (and a matching push action) opens the Zoom/Meet/Teams/Webex/Whereby link straight from the alert, and every upcoming meeting with a link is joinable from the menu bar too.
@@ -190,18 +190,18 @@ One instrument: a live countdown, and a colour that changes with urgency rather 
 
 | State | When | Colour | Countdown |
 |---|---|---|---|
-| Starting in | more than 60 s to go | cyan | minutes (`3` / `min`) |
+| Starting in | more than 60 s to go | teal | minutes (`3` / `min`) |
 | Starting in | 60 s or less | amber | seconds (`35` / `sec`) |
-| Started | at or after the start | coral | `now`, then `+2` / `min late` |
-| Not acknowledged — phone alerted | escalation has pushed to your phone | keeps the state colour | unchanged; a bell replaces the state icon |
+| Started | at or after the start | red | `now`, then `+2` / `min late` |
+| Not acknowledged — phone alerted | escalation has pushed to your phone | red | unchanged; a bell replaces the meeting and state icons |
 
 ### Alert styles
 
 | Style | Look | Default for |
 |---|---|---|
-| **Island** | a dark tab hugging the top edge (icon, state, meeting title, countdown) that opens into the full alert | before the meeting |
-| **Capsule** | a rounded pill with the countdown, title and Join, opening into the full row of actions | after it starts |
-| **Hairline** | a flat card with a thin edge, always open | when unanswered |
+| **Island** | one row in soft colours under the menu bar (icon, state, title, countdown, Join) that opens into the full alert | before the meeting |
+| **Capsule** | the same row as a plain, rounder card, opening into the full row of actions | after it starts |
+| **Hairline** | a plain card with a bigger countdown, always open | when unanswered |
 
 Island and Capsule open when you point at them or click them, in the last minute, once the meeting
 has started and once escalation has pinged your phone, so hover is never the only way in. Each
@@ -215,7 +215,7 @@ while your pointer is on it or it has keyboard focus — it waits until you move
 never jumps out from under a click.
 
 Urgency is never colour alone — the state word, the icon and the countdown's unit all change
-together, so it survives colour-blindness, Increase Contrast (an opaque background, a heavier
+together, so it survives colour-blindness, Increase Contrast (stronger colours, a heavier
 edge and an outline on every button except the filled one) and Reduce Motion (the pulses and slides drop to
 fades or nothing).
 

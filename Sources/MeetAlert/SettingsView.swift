@@ -1,5 +1,6 @@
 import AppKit
 import EventKit
+import PadinaDesignSystem
 import SwiftUI
 
 // MARK: - Menu Bar
@@ -20,6 +21,7 @@ struct MenuBarTab: View {
             }
         }
         .formStyle(.grouped)
+        .windowLook()
         .onChange(of: store.config.menuBarModeBuiltIn) { store.tick() }  // show the change now, not on the next 30 s tick
         .onChange(of: store.config.menuBarModeExternal) { store.tick() }
     }
@@ -54,7 +56,7 @@ struct AlertStyleTab: View {
                     }
                 }
             } footer: {
-                Text("Each style is for one alert on its own. Hairline is a flat card. Capsule is a one-line pill and Island is a dark tab under the menu bar. Before the meeting Capsule and Island stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
+                Text("Each style is for one alert on its own. Hairline is a flat card. Capsule is a rounded one-row card and Island is a one-row card in soft colours. Before the meeting Capsule and Island stay small until you point at or click them, and open in the last minute. After the meeting starts, or when an alert goes unanswered, every style shows the full card. Join, Snooze and Dismiss are also in the menu bar menu.").formFooter()
             }
             Section {
                 Picker("Alerts in a group", selection: $store.config.groupAlwaysExpanded) {
@@ -73,6 +75,7 @@ struct AlertStyleTab: View {
             }
         }
         .formStyle(.grouped)
+        .windowLook()
         // Re-show an open preview with the new choice, silently, in the state it was showing.
         .onChange(of: store.config.groupAlwaysExpanded, initial: true) { _, always in AlertPanel.block.always = always }
         .onChange(of: store.config.alertStyles) { _, styles in
@@ -191,6 +194,7 @@ struct AlertsTab: View {
             }
         }
         .formStyle(.grouped)
+        .windowLook()
         .onAppear { alertMinutesText = formattedAlertMinutes; usageData = UsageData.enabled }
         .onChange(of: alertMinutesFocused) { _, focused in
             if !focused { commitAlertMinutes() }
@@ -236,7 +240,7 @@ private func stepperRow(_ title: String, _ subtitle: String, value: Binding<Int>
 extension View {
     /// Grouped-form footers default to trailing-aligned body text; Apple's are leading, small, secondary.
     func formFooter() -> some View {
-        font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+        font(PDType.meta).foregroundStyle(Theme.look.secondaryInk).multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)  // line up with the section header and row text, not the card edge
     }
@@ -269,7 +273,7 @@ struct IgnoreTab: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(m.title)
                             Text(m.start.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(PDType.meta).foregroundStyle(Theme.look.secondaryInk)
                         }
                         Spacer()
                         if m.seriesId != nil {
@@ -319,6 +323,7 @@ struct IgnoreTab: View {
             }
         }
         .formStyle(.grouped)
+        .windowLook()
         .onAppear { reload() }
     }
 
@@ -380,6 +385,7 @@ struct CalendarsTab: View {
             }
         }
         .formStyle(.grouped)
+        .windowLook()
     }
 
     static func openCalendarPrivacy() {
@@ -458,6 +464,7 @@ struct PhoneTab: View {
             }
         }
         .formStyle(.grouped)
+        .windowLook()
     }
 
     private var agendaEnabledBinding: Binding<Bool> {

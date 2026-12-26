@@ -253,16 +253,11 @@ struct SupportPromptView: View {
         .frame(width: Self.width)
         .background {
             ZStack {
-                if contrast == .increased {
-                    shape.fill(Color(nsColor: .windowBackgroundColor))
-                } else {
-                    shape.fill(.regularMaterial)
-                    shape.fill(Theme.ink)
-                }
+                shape.fill(Theme.look.surface)
             }
             .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
         }
-        .overlay(shape.strokeBorder(contrast == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.primary.opacity(0.12)),
+        .overlay(shape.strokeBorder(contrast == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.look.stroke),
                                     lineWidth: contrast == .increased ? 2 : 1))
         .overlay { if bursting { CoffeeBurst() } }
     }
@@ -344,6 +339,7 @@ struct SupportPromptView: View {
                 .padding(.top, 3)
         }
         .padding(.top, 4)
+        .fontDesign(.rounded)
         .disabled(answered)
     }
 
@@ -364,6 +360,7 @@ struct SupportPromptView: View {
             Text("Thank you!").font(.system(size: 16, weight: .semibold))
             Text("Opening Ko-fi…").font(.system(size: 12.5)).foregroundStyle(.secondary)
         }
+        .fontDesign(.rounded)
         .transition(.opacity)
         .accessibilityElement(children: .combine)
     }

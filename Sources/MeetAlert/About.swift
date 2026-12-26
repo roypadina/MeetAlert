@@ -1,4 +1,5 @@
 import AppKit
+import PadinaDesignSystem
 import SwiftUI
 
 enum AboutInfo {
@@ -29,21 +30,21 @@ struct AboutView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(nsImage: NSApp.applicationIconImage)
+            Image(nsImage: PDApp.icon ?? NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 96, height: 96)
                 .accessibilityHidden(true)  // decorative; the title below names the app
 
             VStack(spacing: 2) {
-                Text("MeetAlert").font(.title.bold())
+                Text("MeetAlert").font(PDType.sentence)
                 Text("Version \(info["CFBundleShortVersionString"] as? String ?? "") (\(info["CFBundleVersion"] as? String ?? ""))")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.look.secondaryInk)
                 Button("Check for Updates…") { Updates.check() }.padding(.top, 4)
             }
 
             VStack(spacing: 8) {
-                Text("Made by Roy Padina").font(.headline)
+                Text("Made by Roy Padina").font(PDType.title)
                 Text("I'm a software engineer from Israel who builds small, focused Mac tools to fix the little annoyances in my own day — then shares them free and open source.")
                 Text("If this app saves you time, a coffee on Ko-fi keeps the next one coming. ☕")
             }
@@ -65,15 +66,15 @@ struct AboutView: View {
             }
 
             Link("Report an issue", destination: AboutInfo.github.appendingPathComponent("issues"))
-                .font(.callout)
+                .font(.callout).foregroundStyle(Theme.look.accent)
 
             Divider()
 
             VStack(spacing: 8) {
-                Text("Have an idea, or want to help build it?").font(.headline)
+                Text("Have an idea, or want to help build it?").font(PDType.title)
                 Text("Feature requests and pull requests are welcome. Ko-fi supporters go to the front of the queue.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.look.secondaryInk)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -92,9 +93,12 @@ struct AboutView: View {
 
             Text("© Roy Padina · MIT")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.look.secondaryInk)
         }
         .padding(24)
         .frame(width: 380)
+        .foregroundStyle(Theme.look.ink)
+        .background(Theme.look.window)
+        .windowLook()
     }
 }

@@ -64,7 +64,7 @@ final class SettingsWindow {
             tabs.tabStyle = .toolbar
             // Each pane gets its own height (SET-8): grouped forms have no intrinsic height.
             add(tabs, "Alerts", "bell.badge", AlertsTab(store: store), height: UsageData.endpoint().isEmpty ? 660 : 760)  // +Usage Data section
-            add(tabs, "Alert Style", "rectangle.topthird.inset.filled", AlertStyleTab(store: store), height: 420)
+            add(tabs, "Alert Style", "rectangle.topthird.inset.filled", AlertStyleTab(store: store), height: 460)
             add(tabs, "Ignore", "bell.slash", IgnoreTab(store: store), height: 600)
             add(tabs, "Calendars", "calendar", CalendarsTab(store: store), height: 420)
             add(tabs, "Phone", "bell.and.waves.left.and.right", PhoneTab(store: store), height: 600)

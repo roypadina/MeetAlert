@@ -1,4 +1,5 @@
 import AppKit
+import PadinaDesignSystem
 import SwiftUI
 import XCTest
 @testable import MeetAlert
@@ -10,8 +11,8 @@ import XCTest
 final class ScreenshotTests: XCTestCase {
     @discardableResult
     private func png<V: View>(_ view: V, size: CGSize, name: String, dark: Bool = false, dir: URL? = nil) throws -> NSBitmapImageRep {
-        if PopupSourceTag.iconOverride == nil {  // the test runner has no app icon: show MeetAlert's
-            PopupSourceTag.iconOverride = NSImage(contentsOf: Self.repo.appendingPathComponent("AppIcon.icns"))
+        if PDApp.icon == nil {  // the test runner has no app icon: show MeetAlert's
+            PDApp.icon = NSImage(contentsOf: Self.repo.appendingPathComponent("AppIcon.icns"))
         }
         let host = NSHostingView(rootView: view.padding(0))
         host.frame = CGRect(origin: .zero, size: size)
@@ -66,8 +67,8 @@ final class ScreenshotTests: XCTestCase {
                         let rep = try png(view, size: style.panelSize, name: name, dark: dark, dir: dir)
                         if form == "c", let collapsed = style.collapsed {
                             // Click-through guard: the area only the expanded shape covers must be fully transparent.
-                            let probe = style == .island ? NSPoint(x: style.inset + 10, y: style.panelSize.height - collapsed.height - 50)
-                                                         : NSPoint(x: style.panelSize.width / 2, y: style.panelSize.height - collapsed.height - 60)
+                            let probe = style == .island ? NSPoint(x: Store.AlertStyle.inset + 10, y: style.panelSize.height - Store.AlertStyle.topInset - collapsed.height - 50)
+                                                         : NSPoint(x: style.panelSize.width / 2, y: style.panelSize.height - Store.AlertStyle.topInset - collapsed.height - 60)
                             let alpha = rep.colorAt(x: Int(probe.x * 2), y: Int((style.panelSize.height - probe.y) * 2))?.alphaComponent ?? 1
                             XCTAssertEqual(alpha, 0, "\(name): collapsed panel paints outside its shape, clicks there would not pass through")
                         }
@@ -95,8 +96,8 @@ final class ScreenshotTests: XCTestCase {
             }
         }
         rows.insert("<h2>Default ladder</h2><div class=\"row\">\(ladder.joined())</div><h2>Every style</h2>", at: 0)
-        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 420), name: "settings-alert-style", dir: dir)
-        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 420), name: "settings-alert-style-dark", dark: true, dir: dir)
+        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 460), name: "settings-alert-style", dir: dir)
+        try png(AlertStyleTab(store: Store()), size: CGSize(width: 520, height: 460), name: "settings-alert-style-dark", dark: true, dir: dir)
         // Group block: one opened by a click, every row open, and a started meeting (urgent: open without a click).
         var blocks: [String] = []
         for (name, always, started) in [("click", false, false), ("always", true, false), ("started", false, true)] {
@@ -109,6 +110,13 @@ final class ScreenshotTests: XCTestCase {
             }
         }
         try png(MenuBarTab(store: Store()), size: CGSize(width: 520, height: 340), name: "settings-menu-bar", dir: dir)  // holds the Guide section
+        for dark in [false, true] {
+            let mode = dark ? "dark" : "light"
+            for (name, view) in [("welcome", AnyView(WelcomeView(onOpenSettings: {}, onDone: {}))), ("about", AnyView(AboutView()))] {
+                let window = view.background(Color(nsColor: .windowBackgroundColor))
+                try png(window, size: NSHostingView(rootView: window).fittingSize, name: "\(name)-\(mode)", dark: dark, dir: dir)
+            }
+        }
         let html = """
             <!doctype html><meta charset="utf-8"><title>MeetAlert alert styles</title>
             <style>body{font:13px -apple-system,sans-serif;margin:24px;background:#f4f4f6}h3{margin:28px 0 8px}
@@ -195,7 +203,7 @@ final class ScreenshotTests: XCTestCase {
                               supporterNote: "Tipped on Ko-fi? Add your Ko-fi name and your request goes to the front of my queue.")
         for dark in [false, true] {
             let mode = dark ? "dark" : "light"
-            let card = FeedbackCardView(appName: "MeetAlert", accent: Theme.calm, onAccent: Theme.onSignal)
+            let card = FeedbackCardView(appName: "MeetAlert", accent: Theme.look.accent, onAccent: Theme.look.onAccent)
             try png(card.background(Color(nsColor: .windowBackgroundColor)), size: CGSize(width: 396, height: 250), name: "card-\(mode)", dark: dark, dir: dir)
             for kind in FeedbackKind.allCases {
                 let model = FeedbackFormModel(app: app, kind: kind)

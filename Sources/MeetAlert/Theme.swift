@@ -1,4 +1,5 @@
 import AppKit
+import PadinaDesignSystem
 import SwiftUI
 
 /// One dynamic colour from a light/dark pair (plus optional Increase Contrast variants) — same
@@ -15,43 +16,33 @@ private func dyn(light: NSColor, dark: NSColor, hcLight: NSColor? = nil, hcDark:
     })
 }
 
-/// Alert-panel look: one signal hue per urgency, ink base over material, rounded instrument type.
-/// Values only — no layout, no behaviour. Light contrast is measured on #ECECEC (windowBackgroundColor,
-/// the Increase Contrast fill — darker than the panel's usual white-tinted material), not on pure white.
+/// What the design system (PadinaDesignSystem) has no part for: this app's accent, the alert's own loud fills and the Ko-fi red.
 enum Theme {
-    /// Panel base tint over .regularMaterial. Navy-ink, not neutral black.
-    static let ink = dyn(light: NSColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 0.45),
-                         dark: NSColor(red: 0.05, green: 0.07, blue: 0.13, alpha: 0.55))
-
-    /// Urgency signal hues. Dark variants are bright (used on dark ink); light variants are deep
-    /// (used on near-white). Text placed ON a signal fill uses `onSignal`.
-    static let calm = dyn(light: NSColor(red: 0.00, green: 0.416, blue: 0.522, alpha: 1), // #006A85  5.2:1 on #ECECEC
-                          dark: NSColor(red: 0.24, green: 0.88, blue: 1.00, alpha: 1),     // #3DE1FF 12.4:1 on ink
-                          hcLight: NSColor(red: 0.00, green: 0.35, blue: 0.44, alpha: 1),  // #005A70
-                          hcDark: NSColor(red: 0.50, green: 0.92, blue: 1.00, alpha: 1))   // #7FEBFF
-    static let imminent = dyn(light: NSColor(red: 0.60, green: 0.36, blue: 0.00, alpha: 1), // #9A5B00  4.6:1 on #ECECEC
-                              dark: NSColor(red: 1.00, green: 0.70, blue: 0.14, alpha: 1),  // #FFB224 10.1:1 on ink
-                              hcLight: NSColor(red: 0.48, green: 0.28, blue: 0.00, alpha: 1), // #7A4800
-                              hcDark: NSColor(red: 1.00, green: 0.78, blue: 0.39, alpha: 1))  // #FFC864
-    static let started = dyn(light: NSColor(red: 0.77, green: 0.12, blue: 0.09, alpha: 1),  // #C41E17  5.0:1 on #ECECEC
-                             dark: NSColor(red: 1.00, green: 0.35, blue: 0.31, alpha: 1),   // #FF5A4E  5.5:1 on ink
+    /// The shared look with the teal of the app's icon. Set on every root view (`meetAlertLook`, `windowLook`).
+    static let look = PDTheme(accent: PDAccent(light: 0x00607A, dark: 0x6FE3FB))
+    /// The last minute: the bright amber of a pill as a fill, dark words on it.
+    static let imminent = look.tone(.turn).circle
+    static let onImminent = look.circleInk
+    /// Started or unanswered. Stronger than the design system's coral on purpose: a late alert must not look calm.
+    static let started = dyn(light: NSColor(red: 0.77, green: 0.12, blue: 0.09, alpha: 1),  // #C41E17
+                             dark: NSColor(red: 1.00, green: 0.35, blue: 0.31, alpha: 1),   // #FF5A4E
                              hcLight: NSColor(red: 0.62, green: 0.08, blue: 0.06, alpha: 1), // #9E1410
                              hcDark: NSColor(red: 1.00, green: 0.54, blue: 0.50, alpha: 1))  // #FF8A80
-    /// Ko-fi red for the support prompt. Same rule as the signal hues: white on #FF5E5B is only
-    /// 3.0:1, so dark mode keeps the brand red with ink text (6.3:1), light mode deepens it for white (5.4:1).
+    /// Ko-fi red for the support prompt: white on #FF5E5B is only 3.0:1, so dark mode keeps the brand red with
+    /// ink text (6.3:1), light mode deepens it for white (5.4:1).
     static let kofi = dyn(light: NSColor(red: 0.78, green: 0.19, blue: 0.18, alpha: 1),   // #C8302D
                           dark: NSColor(red: 1.00, green: 0.37, blue: 0.36, alpha: 1),    // #FF5E5B
                           hcLight: NSColor(red: 0.64, green: 0.14, blue: 0.13, alpha: 1), // #A32320
                           hcDark: NSColor(red: 1.00, green: 0.53, blue: 0.51, alpha: 1))  // #FF8783
-    /// Ink text on the bright dark-mode fills (≥6.5:1), white on the deep light-mode fills (≥4.9:1).
+    /// Words on the two reds: white on the deep light-mode fills, ink on the bright dark-mode ones.
     static let onSignal = dyn(light: .white, dark: NSColor(red: 0.05, green: 0.07, blue: 0.13, alpha: 1))
+}
 
-    static let strokeWidth: CGFloat = 1   // hairline edge (2 under Increase Contrast)
-
-    static let meta = Font.system(size: 13, weight: .regular)                      // time range, provider
-    static let state = Font.system(size: 12, weight: .semibold, design: .rounded)  // "Starting in", "Started"
-    static let button = Font.system(size: 13, weight: .semibold)
-    static let calendarTag = Font.system(size: 12, weight: .medium)  // calendar name next to its colour dot
+extension View {
+    /// The root of an app window (Settings, Welcome, About): rounded type for the system's own controls, the accent, system tooltips.
+    func windowLook() -> some View {
+        fontDesign(.rounded).tint(Theme.look.accent).environment(\.pdTheme, Theme.look).environment(\.pdFloats, .system)
+    }
 }
 
 extension NSColor {

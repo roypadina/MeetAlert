@@ -1,6 +1,7 @@
 // MeetAlert demo: the real AlertContent view (AlertPanel.swift + AlertStyles.swift + Theme.swift, compiled unchanged) over fake data.
 // Menu rows are copied verbatim from MenuContent in MeetAlertApp.swift; status text/symbol follow Store.swift at the fake clock.
 import AppKit
+import PadinaDesignSystem
 import SwiftUI
 
 private let cal = Calendar(identifier: .gregorian)
@@ -40,19 +41,30 @@ private let clock943 = "Thu Oct 30 9:43 AM"
 
 private let W = Demo.size.width, H = Demo.size.height
 // The default style before a meeting is Island (Store.AlertState.upcoming.defaultStyle): AlertPanel.frames(for:screen:) puts its
-// panel flush under the menu bar, centred; the panel frame includes a transparent inset for the view's own shadow.
+// panel under the menu bar, centred; the panel frame includes a transparent inset for the view's own shadow and the gap to the menu bar.
 private let island = Store.AlertStyle.island
 private let panelOrigin = CGPoint(x: W / 2 - island.panelSize.width / 2, y: Demo.barHeight)
-private let islandTab = CGPoint(x: panelOrigin.x + island.panelSize.width / 2, y: panelOrigin.y + 20)  // centre of the collapsed tab
-private let joinButton = CGPoint(x: panelOrigin.x + 91, y: panelOrigin.y + 104)  // centre of "Join" in the open Island
+private let islandTab = CGPoint(x: panelOrigin.x + island.panelSize.width / 2, y: panelOrigin.y + 60)  // on the closed row
+private let joinButton = CGPoint(x: panelOrigin.x + 507, y: panelOrigin.y + 50)  // centre of "Join", closed and open
 
 /// The alert as AlertPanel shows it: collapsed (pointer away) or open (hover), with the default style ladder.
 @MainActor private func alertImage(open: Bool) -> CGImage {
     DemoClock.now = at(9, 43, 2)  // 178 s to go: "3 min", calm hue, as the default 3-minutes-before alert (Store.swift:38) shows
     let size = island.panelSize
-    return renderView(AlertContent(meeting: design, state: PanelState(), forceExpanded: open, onJoin: {}, onSnooze1: {}, onSnooze5: {},
+    // Hosted and cached, not `renderView`: ImageRenderer draws the design system's light/dark colours see-through.
+    let host = NSHostingView(rootView: AlertContent(meeting: design, state: PanelState(), forceExpanded: open, onJoin: {}, onSnooze1: {}, onSnooze5: {},
                                    onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
-        .frame(width: size.width, height: size.height))!
+        .frame(width: size.width, height: size.height))
+    host.frame = CGRect(origin: .zero, size: size)
+    let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = host  // never ordered front: nothing appears on screen
+    host.layoutSubtreeIfNeeded()
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * Demo.scale), pixelsHigh: Int(size.height * Demo.scale), bitsPerSample: 8,
+                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    rep.size = size
+    host.cacheDisplay(in: host.bounds, to: rep)
+    return rep.cgImage!
 }
 
 @MainActor private func menuBarFrame(_ s: StatusItem) -> CGRect { Canvas(background: nil).menuBar(app: s) }
@@ -88,8 +100,8 @@ private let joinButton = CGPoint(x: panelOrigin.x + 91, y: panelOrigin.y + 104) 
         return c.image
     }
 
-    // 3. the alert: AlertPanel.show animates alpha + a 14 pt slide over 0.28 s; Island starts as a small tab
-    let s3 = Scene(name: "alert", duration: 3.0, caption: "A small Island waits at the top of the screen") { t in
+    // 3. the alert: AlertPanel.show animates alpha + a 14 pt slide over 0.28 s; Island starts as one row
+    let s3 = Scene(name: "alert", duration: 3.0, caption: "An Island waits at the top of the screen") { t in
         let c = Canvas()
         c.menuBar(app: in3, clock: clock943)
         let slide = easeOut(ramp(t, 0.35, 0.63))
@@ -118,5 +130,8 @@ private let joinButton = CGPoint(x: panelOrigin.x + 91, y: panelOrigin.y + 104) 
 }
 
 @main struct MeetAlertDemo {
-    @MainActor static func main() { Demo.run(scenes: meetAlertScenes()) }
+    @MainActor static func main() {
+        PDApp.icon = NSImage(contentsOfFile: ProcessInfo.processInfo.environment["MEETALERT_ICON"]!)  // this binary has no app icon
+        Demo.run(scenes: meetAlertScenes())
+    }
 }

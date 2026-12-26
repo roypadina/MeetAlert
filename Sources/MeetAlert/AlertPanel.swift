@@ -1,4 +1,5 @@
 import AppKit
+import PadinaDesignSystem
 import SwiftUI
 
 /// A borderless nonactivating NSPanel can never become key by default. Overriding canBecomeKey lets a
@@ -45,29 +46,17 @@ private final class KeyablePanel: NSPanel {
     }
 }
 
-/// Per-style geometry. Capsule and Island keep a fixed, always-expanded panel frame plus a transparent
-/// inset for the SwiftUI shadow/glow; the shape animates inside it. The window server passes clicks
+/// Per-style geometry. A fixed, always-expanded panel frame plus a transparent
+/// inset for the SwiftUI shadow/glow; the shape opens inside it. The window server passes clicks
 /// through fully transparent pixels (spike 2026-12-09), so the empty area never blocks what is below.
 /// Never set `ignoresMouseEvents`: setting it, even to false, turns that per-pixel pass-through off.
 extension Store.AlertStyle {
-    var expanded: CGSize {
-        switch self {
-        case .hairline: CGSize(width: 560, height: 152)
-        case .capsule: CGSize(width: 580, height: 140)
-        case .island: CGSize(width: 560, height: 148)
-        }
-    }
+    var expanded: CGSize { CGSize(width: 580, height: self == .hairline ? 166 : 144) }
+    var collapsed: CGSize? { self == .hairline ? nil : CGSize(width: 580, height: AlertContent.rowHeight) }
 
-    var collapsed: CGSize? {
-        switch self {
-        case .capsule: CGSize(width: 580, height: 56)
-        case .island: CGSize(width: 460, height: 40)  // wide enough for the title (Roy)
-        case .hairline: nil
-        }
-    }
-
-    var inset: CGFloat { collapsed == nil ? 0 : 28 }  // sides and bottom; the top edge stays put
-    var panelSize: CGSize { CGSize(width: expanded.width + 2 * inset, height: expanded.height + inset) }
+    static let inset: CGFloat = 28     // sides and bottom
+    static let topInset: CGFloat = 12  // the gap to the menu bar
+    var panelSize: CGSize { CGSize(width: expanded.width + 2 * Self.inset, height: expanded.height + Self.topInset + Self.inset) }
 }
 
 /// Floating, non-activating panel that stays up until the user acts on it. One alert shows alone in its style
@@ -91,6 +80,7 @@ enum AlertPanel {
         let panel: NSPanel
         let shows: Presentation
         let screen: NSScreen
+        let floats: PDFloatPanels
         var observers: [NSObjectProtocol] = []
     }
 
@@ -105,7 +95,6 @@ enum AlertPanel {
     static let holdLimit: TimeInterval = 4
     private static var screenObserver: NSObjectProtocol?
     private static var waitingForScreen: Set<String> = []  // alertKeys whose show() retries until a display returns
-    private static let margin: CGFloat = 12
     private static let previewKey = "preview"
     static let block: PopupBlockState = {
         let block = PopupBlockState()
@@ -280,9 +269,7 @@ enum AlertPanel {
         switch window.shows {
         case .single(let key):
             guard let item = items.first(where: { $0.key == key }) else { return }
-            // Same panel (key state survives), new size and shadow at once. No announcement.
-            window.panel.hasShadow = item.state.style.inset == 0
-            window.panel.invalidateShadow()
+            // Same panel (key state survives), new size at once. No announcement.
             window.panel.setFrame(singleFrame(item.state.style, on: window.screen), display: true)
         case .block: layoutBlock(animated: true)
         }
@@ -298,14 +285,15 @@ enum AlertPanel {
         let panel: NSPanel
         let final: NSRect
         var observers: [NSObjectProtocol] = []
+        let floats = PDFloatPanels(theme: Theme.look)  // the buttons' tooltips: the system shows none in a window that is not key
         switch presentation {
         case .single(let key):
             guard let item = items.first(where: { $0.key == key }) else { return }
-            panel = makePanel(shadow: item.state.style.inset == 0)
+            panel = makePanel(shadow: false)  // the card draws its own, inside the transparent inset
             let a = item.actions
             panel.contentView = NSHostingView(rootView: AlertContent(
                 meeting: item.meeting, state: item.state, onJoin: a.onJoin, onSnooze1: a.onSnooze1, onSnooze5: a.onSnooze5,
-                onSnoozeStart: a.onSnoozeStart, onIgnore: a.onIgnore, onDismiss: a.onDismiss))
+                onSnoozeStart: a.onSnoozeStart, onIgnore: a.onIgnore, onDismiss: a.onDismiss).environment(\.pdFloats, floats.floats))
             observers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
                 NotificationCenter.default.addObserver(forName: name, object: panel, queue: .main) { [weak state = item.state] note in
                     MainActor.assumeIsolated { state?.isKey = note.name == NSWindow.didBecomeKeyNotification }
@@ -314,15 +302,16 @@ enum AlertPanel {
             final = singleFrame(item.state.style, on: screen)
         case .block:
             panel = makePanel(shadow: true)
-            panel.contentView = NSHostingView(rootView: blockView())
+            panel.contentView = NSHostingView(rootView: blockView(floats.floats))
             block.room = screen.visibleFrame.height - 2 * PopupBlockLayout.margin
             final = PopupBlockLayout.frame(height: blockHeight(), in: screen.visibleFrame)
         }
-        window = Window(panel: panel, shows: presentation, screen: screen, observers: observers)
+        window = Window(panel: panel, shows: presentation, screen: screen, floats: floats, observers: observers)
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.alphaValue = 0
         panel.setFrame(reduce ? final : final.offsetBy(dx: 0, dy: 14), display: false)
         panel.orderFrontRegardless()
+        floats.attach(panel)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = reduce ? 0.12 : 0.28
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -342,6 +331,7 @@ enum AlertPanel {
         }
         block.pointerInside = false
         let panel = old.panel
+        old.floats.detach(panel)
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.15
             panel.animator().alphaValue = 0
@@ -381,13 +371,13 @@ enum AlertPanel {
         return PopupBlockLayout.height(open, shown: PopupBlockLayout.shown(open, room: block.room))
     }
 
-    private static func blockView() -> MeetingBlock {
-        MeetingBlock(items: items.reversed().map { ($0.key, $0.meeting, $0.state, $0.actions) }, rows: blockRows(), block: block)
+    private static func blockView(_ floats: PDFloats) -> MeetingBlock {
+        MeetingBlock(items: items.reversed().map { ($0.key, $0.meeting, $0.state, $0.actions) }, rows: blockRows(), block: block, floats: floats)
     }
 
     /// New rows: new content, then the height.
     private static func updateBlock() {
-        (window?.panel.contentView as? NSHostingView<MeetingBlock>)?.rootView = blockView()
+        if let window { (window.panel.contentView as? NSHostingView<MeetingBlock>)?.rootView = blockView(window.floats.floats) }
         layoutBlock(animated: true)
     }
 
@@ -415,7 +405,7 @@ enum AlertPanel {
         panel.isReleasedWhenClosed = false  // Swift owns it via `window`; avoid AppKit double-release on close()
         panel.isFloatingPanel = true
         panel.level = .screenSaver
-        panel.hasShadow = shadow  // compact styles draw their own shadow inside the transparent inset
+        panel.hasShadow = shadow
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hidesOnDeactivate = false
@@ -428,11 +418,9 @@ enum AlertPanel {
         return NSScreen.screens.first { $0.frame.contains(location) } ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    /// Top-centre. An Island hugs the menu bar (and notch); the others sit `margin` under it.
+    /// Top-centre, the card `topInset` under the menu bar, and under the notch where a full-screen app hides the menu bar.
     private static func singleFrame(_ style: Store.AlertStyle, on screen: NSScreen) -> NSRect {
-        let top = style == .island
-            ? min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
-            : screen.visibleFrame.maxY - margin
+        let top = min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
         let size = style.panelSize
         return NSRect(x: screen.visibleFrame.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
     }
@@ -455,15 +443,17 @@ struct MeetingBlock: View {
     let rows: [PopupRow]
     let block: PopupBlockState
     var fixedNow: Date? = nil  // Guide pictures: a stopped clock
+    var floats = EnvironmentValues().pdFloats  // pictures: no tooltips
 
     var body: some View {
         // The header takes the most urgent row's hue and symbol: unanswered, started, then the last minute.
         let escalated = items.contains { $0.state.escalated }
         let urgency: Urgency = items.contains { $0.state.started || $0.state.escalated } ? .started
             : items.contains { $0.state.lastMinute } ? .imminent : .upcoming
+        let role: PDRole = urgency == .started ? .fix : urgency == .imminent ? .turn : .waiting
         PopupBlockView(symbol: escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol,
                        title: items.count == 1 ? "1 meeting" : "\(items.count) meetings",
-                       signal: urgency.signal,
+                       role: role,
                        rows: rows,
                        block: block) { row, open, toggle in
             if let item = items.first(where: { $0.key == row.id }) {
@@ -473,6 +463,8 @@ struct MeetingBlock: View {
                              onSnoozeStart: a.onSnoozeStart, onIgnore: a.onIgnore, onDismiss: a.onDismiss)
             }
         }
+        .environment(\.pdTheme, Theme.look)
+        .environment(\.pdFloats, floats)
     }
 }
 
@@ -483,9 +475,18 @@ enum Urgency {
 
     var signal: Color {
         switch self {
-        case .upcoming: Theme.calm
+        case .upcoming: Theme.look.accent
         case .imminent: Theme.imminent
         case .started: Theme.started
+        }
+    }
+
+    /// Words on `signal`.
+    var onSignal: Color {
+        switch self {
+        case .upcoming: Theme.look.onAccent
+        case .imminent: Theme.onImminent
+        case .started: Theme.onSignal
         }
     }
 
@@ -515,9 +516,7 @@ struct AlertContent: View {
     let onDismiss: () -> Void
 
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @Environment(\.colorSchemeContrast) var contrast
-    @Environment(\.accessibilityReduceTransparency) var reduceTransparency
-    @Environment(\.self) var environment  // Island resolves its hue as dark
+    let theme = Theme.look
     @State var pulsing = false
     @State var hovering = false
     @State var hoverGeneration = 0
@@ -533,74 +532,74 @@ struct AlertContent: View {
                 } else {
                     switch state.style {
                     case .hairline: hairlineCard(urgency, remaining)
-                    case .capsule: capsuleCard(urgency, remaining)
-                    case .island: islandCard(urgency, remaining)
+                    case .capsule, .island: compactCard(urgency, remaining)
                     }
                 }
             }
             .onChange(of: remaining <= 60, initial: true) { _, last in state.lastMinute = last }
             .onChange(of: remaining <= 0, initial: true) { _, started in state.started = started }
         }
+        .padding(.top, row == nil ? Store.AlertStyle.topInset : 0)
         .frame(width: row == nil ? state.style.panelSize.width : nil, height: row == nil ? state.style.panelSize.height : nil, alignment: .top)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state.style)
         .onChange(of: state.style) { hovering = false }
         .onChange(of: hovering) { _, inside in state.pointerInside = inside }
+        .environment(\.pdTheme, theme)
     }
 
-    func stateRow(_ urgency: Urgency) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: state.escalated ? "bell.and.waves.left.and.right.fill" : urgency.symbol)
-                .font(.system(size: 12, weight: .semibold))
-            Text(state.escalated ? "Not acknowledged — phone alerted" : urgency.word)
-                .font(Theme.state)
-        }
-        .foregroundStyle(urgency.signal)
+    private var times: String {
+        "\(meeting.start.formatted(date: .omitted, time: .shortened))–\(meeting.end.formatted(date: .omitted, time: .shortened))"
+    }
+    private var place: String? {
+        meeting.joinURL.map { Ntfy.provider(for: $0) } ?? (meeting.hasPhysicalLocation ? "In person" : nil)
+    }
+    var metaWords: String {
+        [times, meeting.calendarColor == nil ? "" : meeting.calendarTitle, place ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    var metaRow: some View {
+    func metaRow(phoneAlerted: Bool = false) -> some View {
         HStack(spacing: 14) {
-            Text("\(meeting.start.formatted(date: .omitted, time: .shortened))–\(meeting.end.formatted(date: .omitted, time: .shortened))")
+            Text(times).fixedSize()
             if let color = meeting.calendarColor, !meeting.calendarTitle.isEmpty {
                 HStack(spacing: 5) {
                     Circle().fill(Color(nsColor: color)).frame(width: 8, height: 8)
-                    Text(meeting.calendarTitle).font(Theme.calendarTag)
+                    Text(meeting.calendarTitle)
                 }
             }
-            if let url = meeting.joinURL {
-                Label(Ntfy.provider(for: url), systemImage: "video.fill")
-            } else if meeting.hasPhysicalLocation {
-                Label("In person", systemImage: "figure.walk")
+            if let place {
+                Label(place, systemImage: meeting.joinURL != nil ? "video.fill" : "figure.walk").fixedSize()
             }
+            if phoneAlerted { Label("Phone alerted", systemImage: "iphone.radiowaves.left.and.right").fixedSize() }
         }
-        .font(Theme.meta)
-        .foregroundStyle(.secondary)
+        .font(PDType.font(13)).lineLimit(1)
+        .foregroundStyle(theme.secondaryInk)
     }
 
-    /// `skipPrimary`: Capsule keeps its filled button (Join, or Dismiss) in the top row instead.
+    /// `skipPrimary`: the filled button (Join, or Dismiss) is in the top row instead.
     /// `skipDismiss`: a group block row has its ✕ in the top line.
-    func actions(_ urgency: Urgency, plain: Bool = false, short: Bool = false, skipPrimary: Bool = false, skipDismiss: Bool = false) -> some View {
-        HStack(spacing: 8) {
+    func actions(_ urgency: Urgency, skipPrimary: Bool = false, skipDismiss: Bool = false) -> some View {
+        HStack(spacing: PDSpace.gap) {
             if let onJoin, let url = meeting.joinURL, !skipPrimary {
                 Button {
                     onJoin()
                 } label: {
-                    Label(short ? "Join" : "Join \(Ntfy.provider(for: url))", systemImage: "video.fill")
+                    Label("Join \(Ntfy.provider(for: url))", systemImage: "video.fill")
                 }
-                .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: true, plain: plain))
-                .help("Join the meeting")
+                .signalButton(loud(urgency), tip: "Join the meeting")
+            }
+            if onJoin == nil, !skipPrimary, !skipDismiss {
+                // Exactly one filled button: Dismiss takes it when there is nothing to join.
+                Button("Dismiss", action: onDismiss)
+                    .signalButton(loud(urgency), tip: "Done with this meeting, no more alerts")
             }
             Button("Snooze 5 Min", action: onSnooze5)
-                .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
-                .help("Snooze 5 minutes")
-            if !skipDismiss && !(skipPrimary && onJoin == nil) {
-            Button("Dismiss", action: onDismiss)
-                // Exactly one filled button: Dismiss takes it when there is nothing to join.
-                .buttonStyle(SignalButtonStyle(signal: urgency.signal, prominent: onJoin == nil, plain: plain))
-                .help("Done with this meeting, no more alerts")
+                .pdButton(tip: "Snooze 5 minutes")
+            if onJoin != nil, !skipDismiss {
+                Button("Dismiss", action: onDismiss)
+                    .pdButton(tip: "Done with this meeting, no more alerts")
             }
             Button(meeting.seriesId != nil ? "Ignore Series" : "Ignore", action: onIgnore)
-                .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
-                .help("Never alert for this again")
+                .pdButton(tip: "Never alert for this again")
             Spacer(minLength: 0)
             Menu("More") {
                 if let onJoin {
@@ -613,7 +612,7 @@ struct AlertContent: View {
                 }
             }
             .menuStyle(.button)
-            .buttonStyle(SignalButtonStyle(signal: urgency.signal, plain: plain))
+            .pdButton(tip: "More actions")
             .fixedSize()
         }
     }
@@ -626,72 +625,36 @@ struct AlertContent: View {
     }
 }
 
-/// One button look for the whole panel: capsule, hover highlight, press shrink. `prominent` fills
-/// with the urgency hue (exactly one per panel); the rest are quiet outlines in the same hue.
-/// Custom on purpose: this app is never active and the panel is not key until clicked, so system
-/// `.borderedProminent` buttons would render in their gray inactive look and lose the signal hue.
-struct SignalButtonStyle: ButtonStyle {
-    var signal: Color
-    var prominent = false
-    var plain = false  // Hairline: flat text buttons, the prominent one a filled rounded rectangle
+/// The alert's one filled button. Bigger than the design system's and in the urgency's own colour, so Join is what the eye finds first.
+/// Custom on purpose: this app is never active and the panel is not key until clicked, so a system
+/// `.borderedProminent` button would render in its gray inactive look.
+private struct SignalButtonStyle: ButtonStyle {
+    let urgency: Urgency
 
-    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
-        if plain {
-            PlainButtonBody(cfg: configuration, signal: signal, prominent: prominent)
-        } else {
-            SignalButtonBody(cfg: configuration, signal: signal, prominent: prominent)
-        }
-    }
+    func makeBody(configuration: Configuration) -> some View { Face(cfg: configuration, urgency: urgency) }
 
-    private struct PlainButtonBody: View {
+    private struct Face: View {
         let cfg: Configuration
-        let signal: Color
-        let prominent: Bool
+        let urgency: Urgency
         @State private var hover = false
-        @Environment(\.colorSchemeContrast) private var contrast
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-            cfg.label
-                .font(.system(size: 13, weight: prominent ? .semibold : .medium))
-                .padding(.horizontal, prominent ? 12 : 8)
-                .frame(height: 28)
-                .foregroundStyle(prominent ? AnyShapeStyle(Theme.onSignal) : AnyShapeStyle(.primary))
-                .background(shape.fill(prominent ? AnyShapeStyle(signal) : AnyShapeStyle(Color.primary.opacity(hover ? 0.08 : 0))))
-                // Text-only buttons get an edge under Increase Contrast so they still read as buttons.
-                .overlay(shape.strokeBorder(contrast == .increased && !prominent ? Color.primary : .clear, lineWidth: 1.5))
-                .opacity(prominent && hover ? 0.92 : 1)
-                .scaleEffect(cfg.isPressed ? 0.97 : 1)
-                .animation(.easeOut(duration: 0.12), value: hover)
-                .contentShape(shape)
-                .onHover { hover = $0 }
-        }
-    }
-
-    private struct SignalButtonBody: View {
-        let cfg: Configuration
-        let signal: Color
-        let prominent: Bool
-        @State private var hover = false
-        @Environment(\.colorSchemeContrast) private var contrast
 
         var body: some View {
             cfg.label
-                .font(Theme.button)
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .foregroundStyle(prominent ? AnyShapeStyle(Theme.onSignal) : AnyShapeStyle(.primary))
-                .background(
-                    Capsule()
-                        .fill(prominent ? AnyShapeStyle(signal) : AnyShapeStyle(Color.primary.opacity(hover ? 0.14 : 0.08)))
-                        // No outline (Roy): soft fill only; an edge under Increase Contrast so it still reads as a button.
-                        .overlay(Capsule().strokeBorder(contrast == .increased && !prominent ? Color.primary : .clear, lineWidth: 1.5))
-                )
-                // Hover never brightens the filled button: white on a lighter fill fell to ~4.1:1.
-                .opacity(prominent && hover ? 0.92 : 1)
+                .font(PDType.font(14, .bold)).lineLimit(1)
+                .padding(.horizontal, 16)
+                .frame(height: 34).fixedSize()  // never cut
+                .foregroundStyle(urgency.onSignal)
+                .background(Capsule().fill(urgency.signal))
+                // Hover never brightens the filled button: its words would lose contrast.
+                .opacity(hover ? 0.92 : 1)
                 .scaleEffect(cfg.isPressed ? 0.97 : 1)
                 .animation(.easeOut(duration: 0.12), value: hover)
+                .contentShape(Capsule())
                 .onHover { hover = $0 }
         }
     }
+}
+
+extension View {
+    func signalButton(_ urgency: Urgency, tip: String) -> some View { buttonStyle(SignalButtonStyle(urgency: urgency)).pdTip(tip) }
 }
