@@ -27,6 +27,8 @@ enum GuideApp {
 
     /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
     static let reviewedFor = "1.21.0"
+    /// A release whose fixes nobody can notice in the app: set to that version.
+    static let fixesReviewedFor = "1.22.0"
 
     static let tour: [GuidePage] = [
         GuidePage(tour: "alerts", introduced: "1.15.0", updated: "1.16.0", changed: "Several alerts at once now arrive as one group; click a meeting to open it",
@@ -78,6 +80,11 @@ enum GuideApp {
                   text: "Settings › Alerts › Heads-up alert adds an early alert 5 to 30 minutes before every meeting: on the Mac, and on the phone as a push that never rings. Dismiss it and the phone won't ring for that meeting.",
                   picture: "An alert for Design review, as it first appears and opened, with Join, Snooze 5 Min and Dismiss.",
                   art: .alert, guide: "alerts"),
+        GuidePage(news: "new-look", introduced: "1.22.0",
+                  title: "A new look for alerts",
+                  text: "The countdown is bigger and has its own colour: teal, amber in the last minute, red once the meeting starts or goes unanswered. Long titles take two lines, and the small Island has Join without opening it.",
+                  picture: "The same alert as an Island, a Capsule and a Hairline, side by side.", art: .styles,
+                  guide: "alerts"),
         GuidePage(news: "fixes", introduced: "1.20.0", updated: "1.21.1", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
                   text: "Maintenance release: small internal fixes, nothing changes in how you use the app.",

@@ -23,11 +23,10 @@ Requirements: macOS 14+, a Swift 5.9+ toolchain (Swift 5 language mode).
 
 ## Architecture
 
-Plain Swift Package executable, four files under `Sources/MeetAlert/`: `MeetAlertApp` (the
-`MenuBarExtra` + `Settings` scenes), `Store` (calendar polling, alert state machine, config/state
-persistence), `AlertPanel` (the floating popup), and `Ntfy` (push + ack polling). No AppDelegate,
-no unit test target — see [Testing](README.md#testing) for how the `MEETALERT_TEST=1` path
-substitutes for one.
+Plain Swift Package executable, sources under `Sources/MeetAlert/`. The main ones: `MeetAlertApp` (the
+`MenuBarExtra`), `Store` (calendar polling, alert state machine, config/state persistence), `AlertPanel` and
+`AlertStyles` (the floating alerts), `SettingsWindow` and `SettingsView`, and `Ntfy` (push + ack polling). Tests
+are in `Tests/MeetAlertTests`; run them with `swift test`. See [Testing](README.md#testing) for `MEETALERT_TEST=1`.
 
 ## Workflow
 
