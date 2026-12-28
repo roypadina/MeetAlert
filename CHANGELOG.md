@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.1] - 2026-12-28
+
 ### Fixed
 - **Long meeting titles can be read in full.** Grouped meetings show two lines of the title before they cut it, and an opened meeting or a single alert shows all of it. The countdown and Join stay where they are.
 
