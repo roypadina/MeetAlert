@@ -39,7 +39,8 @@ extension AlertContent {
                 sign(size: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     stateLine(urgency)
-                    Text(meeting.title).font(PDType.headline).foregroundStyle(theme.ink).lineLimit(2)
+                    Text(meeting.title).font(PDType.headline).foregroundStyle(theme.ink).lineLimit(Self.titleLines)
+                        .fixedSize(horizontal: false, vertical: true)
                     metaRow()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,7 +52,7 @@ extension AlertContent {
             actions(urgency)
         }
         .padding(16)
-        .frame(width: state.style.expanded.width, height: state.style.expanded.height, alignment: .topLeading)
+        .frame(width: state.style.expanded.width, height: measuring ? nil : state.style.expanded.height + extra, alignment: .topLeading)
         .background(shape.fill(theme.surface))
         .overlay(alignment: .top) { if state.escalated { sweepLine(Theme.started) } }
         .clipShape(shape)
@@ -80,7 +81,7 @@ extension AlertContent {
             islandRow(urgency, remaining, expanded: expanded).frame(height: closed.height)
             if expanded {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(meeting.title).font(PDType.font(15, .bold)).foregroundStyle(theme.ink).lineLimit(2)
+                    Text(meeting.title).font(PDType.font(15, .bold)).foregroundStyle(theme.ink).lineLimit(Self.titleLines)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityHidden(true)  // the row above says it
                     metaRow(phoneAlerted: state.escalated)
@@ -108,7 +109,8 @@ extension AlertContent {
                     stateLine(urgency, short: true)
                 } else {
                     PopupSourceTag()
-                    Text(meeting.title).font(PDType.heading).foregroundStyle(theme.ink).lineLimit(1)
+                    Text(meeting.title).font(PDType.heading).foregroundStyle(theme.ink).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 CountdownTile(numbers: countdown(remaining), urgency: loud(urgency), size: .line)
@@ -140,18 +142,17 @@ extension AlertContent {
         let shape = RoundedRectangle(cornerRadius: PDRadius.capsule, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             topRow(urgency, remaining, expanded: expanded)
-                .frame(height: AlertContent.rowHeight)
             if expanded {
                 VStack(alignment: .leading, spacing: 9) {
                     metaRow(phoneAlerted: state.escalated)
                     actions(urgency, skipPrimary: true)
                 }
-                .padding(.leading, 56)
+                .padding(.leading, 56).padding(.bottom, 12)
                 .transition(.opacity)
             }
         }
         .padding(.horizontal, 14)
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .frame(width: size.width, height: measuring ? nil : size.height + (expanded ? extra : 0), alignment: .topLeading)
         .background(shape.fill(theme.surface))
         .clipShape(shape)
         .modifier(CardEdge(shape: shape))
@@ -161,24 +162,31 @@ extension AlertContent {
     }
 
     static let rowHeight: CGFloat = 76
+    /// A title is whole wherever the alert is open; this only stops a runaway one. Closed: two lines.
+    static let titleLines = 8
 
     func topRow(_ urgency: Urgency, _ remaining: TimeInterval, expanded: Bool) -> some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 12) {
+        // Top-aligned at the row's height each: a title of more lines grows downward and nothing beside it moves.
+        HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 sign(size: 44)
+                    .frame(height: AlertContent.rowHeight)
                     // Escalation on Capsule: the bell pulses (static under Reduce Motion).
                     .opacity(pulsing ? 0.5 : 1)
                     .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : nil, value: pulsing)
                 VStack(alignment: .leading, spacing: 3) {
                     stateLine(urgency, short: true)
-                    Text(meeting.title).font(PDType.font(15, .bold)).foregroundStyle(theme.ink).lineLimit(2)
+                    Text(meeting.title).font(PDType.font(15, .bold)).foregroundStyle(theme.ink).lineLimit(expanded ? Self.titleLines : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: AlertContent.rowHeight, alignment: .leading)
                 CountdownTile(numbers: countdown(remaining), urgency: loud(urgency))
+                    .frame(height: AlertContent.rowHeight)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken(urgency, countdown(remaining)))
             topButtons(urgency, expanded: expanded)
+                .frame(height: AlertContent.rowHeight)
         }
     }
 
@@ -220,25 +228,30 @@ extension AlertContent {
         let when = remaining > 0 ? "Starting in \(countdown(remaining).big) \(countdown(remaining).unit)"
             : late < 1 ? "Started now" : "Started \(late) min ago"
         let line = state.escalated ? "Not acknowledged — phone alerted · \(when)" : when
-        let summary = HStack(spacing: 10) {
+        let summary = HStack(alignment: .top, spacing: 10) {
             sign(size: 32)
+                .frame(height: PopupBlockLayout.row)
             VStack(alignment: .leading, spacing: 3) {
-                Text(meeting.title).font(PDType.title).foregroundStyle(theme.ink).lineLimit(1)
+                Text(meeting.title).font(PDType.title).foregroundStyle(theme.ink).lineLimit(open ? Self.titleLines : 2)
+                    .fixedSize(horizontal: false, vertical: true)
                 pill(line, urgency)
             }
+            .padding(.vertical, 6)
+            .frame(minHeight: PopupBlockLayout.row)
             Spacer(minLength: 0)
             if toggle != nil {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(theme.secondaryInk)
                     .rotationEffect(.degrees(open ? 180 : 0))
+                    .frame(height: PopupBlockLayout.row)
             }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(meeting.title), \(line)")
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 if let toggle {
                     Button(action: toggle) { summary }
                         .buttonStyle(.plain)
@@ -251,6 +264,7 @@ extension AlertContent {
                     Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
                         .signalButton(loud(urgency), tip: "Join the meeting")
                         .accessibilityLabel("Join \(meeting.title)")  // several rows: say which meeting
+                        .frame(height: PopupBlockLayout.row)
                 }
                 // The ✕ is the row's Dismiss, closed or open.
                 Button(action: onDismiss) {
@@ -260,14 +274,14 @@ extension AlertContent {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss \(meeting.title)")
                 .pdTip("Done with this meeting, no more alerts")
+                .frame(height: PopupBlockLayout.row)
             }
-            .frame(height: PopupBlockLayout.row)
             if open {
                 VStack(alignment: .leading, spacing: 9) {
                     metaRow()
                     actions(urgency, skipPrimary: true, skipDismiss: true)
                 }
-                .padding(.leading, 42)
+                .padding(.leading, 42).padding(.bottom, 10)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Actions for \(meeting.title)")  // the row's buttons, grouped under its meeting
                 .transition(.opacity)

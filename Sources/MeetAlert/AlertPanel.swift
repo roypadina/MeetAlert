@@ -284,7 +284,7 @@ enum AlertPanel {
         case .single(let key):
             guard let item = items.first(where: { $0.key == key }) else { return }
             // Same panel (key state survives), new size at once. No announcement.
-            window.panel.setFrame(singleFrame(item.state.style, on: window.screen), display: true)
+            window.panel.setFrame(singleFrame(item, on: window.screen), display: true)
         case .block: layoutBlock(animated: true)
         }
     }
@@ -313,7 +313,7 @@ enum AlertPanel {
                     MainActor.assumeIsolated { state?.isKey = note.name == NSWindow.didBecomeKeyNotification }
                 }
             }
-            final = singleFrame(item.state.style, on: screen)
+            final = singleFrame(item, on: screen)
         case .block:
             panel = makePanel(shadow: true)
             panel.contentView = NSHostingView(rootView: blockView(floats.floats))
@@ -359,7 +359,11 @@ enum AlertPanel {
     /// The block's rows, newest first. While the pointer is over the block they keep their place: a removed row goes,
     /// but new rows and rows that just became urgent (open) wait until it leaves, at most `holdLimit`.
     private static func blockRows() -> [PopupRow] {
-        let live = items.reversed().map { PopupRow(id: $0.key, urgent: isUrgent($0.state), dismiss: $0.actions.onDismiss) }
+        let live = items.reversed().map {
+            let card = content($0), urgent = isUrgent($0.state), folds = !block.always && !urgent
+            return PopupRow(id: $0.key, urgent: urgent, dismiss: $0.actions.onDismiss,
+                            closedExtra: card.extraRowHeight(open: false, folds: folds), openExtra: card.extraRowHeight(open: true, folds: folds))
+        }
         guard block.pointerInside else {
             heldRows = nil
             rowsWaitingSince = nil
@@ -381,8 +385,8 @@ enum AlertPanel {
     }
 
     private static func blockHeight() -> CGFloat {
-        let open = blockRows().map(block.isOpen)
-        return PopupBlockLayout.height(open, shown: PopupBlockLayout.shown(open, room: block.room))
+        let rows = blockRows(), open = rows.map(block.isOpen), extra = zip(rows, open).map { $0.extra(open: $1) }
+        return PopupBlockLayout.height(open, shown: PopupBlockLayout.shown(open, room: block.room, extra: extra), extra: extra)
     }
 
     private static func blockView(_ floats: PDFloats) -> MeetingBlock {
@@ -427,15 +431,23 @@ enum AlertPanel {
         return panel
     }
 
+    /// An item's content, to measure with.
+    private static func content(_ item: Item) -> AlertContent {
+        let a = item.actions
+        return AlertContent(meeting: item.meeting, state: item.state, onJoin: a.onJoin, onSnooze1: a.onSnooze1, onSnooze5: a.onSnooze5,
+                            onSnoozeStart: a.onSnoozeStart, onIgnore: a.onIgnore, onDismiss: a.onDismiss)
+    }
+
     private static func screenUnderMouse() -> NSScreen? {
         let location = NSEvent.mouseLocation
         return NSScreen.screens.first { $0.frame.contains(location) } ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     /// Top-centre, the card `topInset` under the menu bar, and under the notch where a full-screen app hides the menu bar.
-    private static func singleFrame(_ style: Store.AlertStyle, on screen: NSScreen) -> NSRect {
+    private static func singleFrame(_ item: Item, on screen: NSScreen) -> NSRect {
         let top = min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
-        let size = style.panelSize
+        var size = item.state.style.panelSize
+        size.height += content(item).extraHeight
         return NSRect(x: screen.visibleFrame.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
     }
 }
@@ -522,6 +534,8 @@ struct AlertContent: View {
     var fixedNow: Date? = nil  // Guide pictures: a stopped clock, so a picture never counts down or changes style
     /// A row of the group block: no shape, size or hover of its own; open and the toggle come from the block.
     var row: (open: Bool, toggle: (() -> Void)?)? = nil
+    var measuring = false  // a card at its natural height, to see what its title needs
+    var extra: CGFloat = 0  // what it needs above its style's size; set by `body`
     let onJoin: (() -> Void)?
     let onSnooze1: () -> Void
     let onSnooze5: () -> Void
@@ -536,8 +550,11 @@ struct AlertContent: View {
     @State var hoverGeneration = 0
 
     var body: some View {
+        let extra = row == nil ? extraHeight : 0
+        var sized = self
+        sized.extra = extra
         // ponytail: one tick a second regardless of distance — a single panel, negligible cost.
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        return TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let remaining = meeting.start.timeIntervalSince(fixedNow ?? ctx.date)
             let urgency: Urgency = remaining > 60 ? .upcoming : remaining > 0 ? .imminent : .started
             Group {
@@ -545,9 +562,9 @@ struct AlertContent: View {
                     rowCard(urgency, remaining, open: row.open, toggle: row.toggle)
                 } else {
                     switch state.style {
-                    case .hairline: hairlineCard(urgency, remaining)
-                    case .capsule: capsuleCard(urgency, remaining)
-                    case .island: islandCard(urgency, remaining)
+                    case .hairline: sized.hairlineCard(urgency, remaining)
+                    case .capsule: sized.capsuleCard(urgency, remaining)
+                    case .island: sized.islandCard(urgency, remaining)
                     }
                 }
             }
@@ -555,11 +572,39 @@ struct AlertContent: View {
             .onChange(of: remaining <= 0, initial: true) { _, started in state.started = started }
         }
         .padding(.top, row == nil ? state.style.topInset : 0)
-        .frame(width: row == nil ? state.style.panelSize.width : nil, height: row == nil ? state.style.panelSize.height : nil, alignment: .top)
+        .frame(width: row == nil ? state.style.panelSize.width : nil, height: row == nil ? state.style.panelSize.height + extra : nil, alignment: .top)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state.style)
         .onChange(of: state.style) { hovering = false }
         .onChange(of: hovering) { _, inside in state.pointerInside = inside }
         .environment(\.pdTheme, theme)
+    }
+
+    /// What a long title needs above the style's open size: the window grows by it, so nothing is cut.
+    var extraHeight: CGFloat {
+        var open = self
+        open.forceExpanded = true
+        open.measuring = true
+        let card = Group {
+            switch state.style {
+            case .hairline: open.hairlineCard(.upcoming, 160)
+            case .capsule: open.capsuleCard(.upcoming, 160)
+            case .island: open.islandCard(.upcoming, 160)
+            }
+        }
+        return max(0, Self.height(card, width: state.style.expanded.width) - state.style.expanded.height)
+    }
+
+    /// The same for a row of the group block, above `PopupBlockLayout.row` or `openRow`. `folds`: it has a chevron,
+    /// which leaves the title less width.
+    func extraRowHeight(open: Bool, folds: Bool) -> CGFloat {
+        let width = PopupBlockLayout.width - 2 * PopupBlockLayout.gap
+        return max(0, Self.height(rowCard(.upcoming, 160, open: open, toggle: folds ? {} : nil), width: width) - (open ? PopupBlockLayout.openRow : PopupBlockLayout.row))
+    }
+
+    /// The height a view takes at `width`, as SwiftUI lays it out: nothing is drawn.
+    private static func height(_ view: some View, width: CGFloat) -> CGFloat {
+        NSHostingController(rootView: view.frame(width: width).fixedSize(horizontal: false, vertical: true))
+            .sizeThatFits(in: CGSize(width: width, height: 10_000)).height.rounded(.up)
     }
 
     private var times: String {
@@ -578,7 +623,7 @@ struct AlertContent: View {
             if let color = meeting.calendarColor, !meeting.calendarTitle.isEmpty {
                 HStack(spacing: 5) {
                     Circle().fill(Color(nsColor: color)).frame(width: 8, height: 8)
-                    Text(meeting.calendarTitle)
+                    Text(meeting.calendarTitle).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let place {

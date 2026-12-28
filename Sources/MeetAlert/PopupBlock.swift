@@ -13,6 +13,10 @@ struct PopupRow: Identifiable, Equatable {
     /// The row's ✕ (nil: none). "Dismiss All" runs it, unless `dismissDisabled`.
     var dismiss: (() -> Void)?
     var dismissDisabled = false
+    /// What a long title needs above `row`, closed, and above `openRow`, open.
+    var closedExtra: CGFloat = 0
+    var openExtra: CGFloat = 0
+    func extra(open: Bool) -> CGFloat { open ? openExtra : closedExtra }
 
     /// The ✕'s closure is no part of a row's identity (held rows are compared with live ones).
     static func == (a: PopupRow, b: PopupRow) -> Bool {
@@ -51,15 +55,16 @@ enum PopupBlockLayout {
     static let gap: CGFloat = 6  // under each card, the last one too
 
     /// Rows shown (the rest go under "+N more"): at most `maxRows`, and only as many as fit `room`.
-    static func shown(_ open: [Bool], room: CGFloat) -> Int {
+    static func shown(_ open: [Bool], room: CGFloat, extra: [CGFloat] = []) -> Int {
         var count = min(open.count, maxRows)
-        while count > 1, height(open, shown: count) > room { count -= 1 }
+        while count > 1, height(open, shown: count, extra: extra) > room { count -= 1 }
         return count
     }
 
-    /// The block's height with `shown` rows, and "+N more" when some are left out.
-    static func height(_ open: [Bool], shown: Int) -> CGFloat {
-        header + open.prefix(shown).reduce(0) { $0 + gap + ($1 ? openRow : row) } + (shown < open.count ? gap + more : 0)
+    /// The block's height with `shown` rows, and "+N more" when some are left out. `extra`: per row, on top of `row` or `openRow`.
+    static func height(_ open: [Bool], shown: Int, extra: [CGFloat] = []) -> CGFloat {
+        header + open.prefix(shown).enumerated().reduce(0) { $0 + gap + ($1.element ? openRow : row) + ($1.offset < extra.count ? extra[$1.offset] : 0) }
+            + (shown < open.count ? gap + more : 0)
     }
 
     /// Top-centre, the top edge `margin` under the visible frame's top whatever the height, the height capped to it.
@@ -90,7 +95,8 @@ struct PopupBlockView<Row: View>: View {
         let shape = RoundedRectangle(cornerRadius: PDRadius.island, style: .continuous)
         let open = rows.map(block.isOpen)
         let card = RoundedRectangle(cornerRadius: 13, style: .continuous)
-        let shown = PopupBlockLayout.shown(open, room: block.room)
+        let extra = zip(rows, open).map { $0.extra(open: $1) }
+        let shown = PopupBlockLayout.shown(open, room: block.room, extra: extra)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 PopupSourceTag()
@@ -105,7 +111,7 @@ struct PopupBlockView<Row: View>: View {
                 .frame(maxWidth: .infinity, minHeight: PopupBlockLayout.header, maxHeight: PopupBlockLayout.header, alignment: .leading)
             ForEach(Array(rows.prefix(shown).enumerated()), id: \.element.id) { index, item in
                 row(item, open[index], block.always || item.urgent ? nil : { block.toggle(item.id) })
-                    .frame(height: open[index] ? PopupBlockLayout.openRow : PopupBlockLayout.row, alignment: .top)
+                    .frame(height: (open[index] ? PopupBlockLayout.openRow : PopupBlockLayout.row) + extra[index], alignment: .top)
                     .background(card.fill(theme.surface).overlay(card.strokeBorder(contrast == .increased ? theme.ink : theme.stroke)))
                     .clipShape(card)
                     .padding(.horizontal, PopupBlockLayout.gap)

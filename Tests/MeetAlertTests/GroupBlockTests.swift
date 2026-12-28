@@ -64,6 +64,27 @@ final class GroupBlockTests: XCTestCase {
         }
     }
 
+    /// A short title fits each style's and row's set size; a long one makes it taller, never cut.
+    func testALongTitleMakesTheAlertTaller() {
+        let start = Date()
+        func content(_ title: String, _ style: Store.AlertStyle = .hairline) -> AlertContent {
+            let state = PanelState()
+            state.styles = Dictionary(uniqueKeysWithValues: Store.AlertState.allCases.map { ($0, style) })
+            let meeting = Store.Meeting(key: "k", title: title, start: start, end: start.addingTimeInterval(1800), hasPhysicalLocation: false,
+                                        joinURL: URL(string: "https://meet.example.com/abc"), seriesId: nil, calendarTitle: "Work", calendarColor: .systemBlue)
+            return AlertContent(meeting: meeting, state: state, onJoin: {}, onSnooze1: {}, onSnooze5: {}, onSnoozeStart: {}, onIgnore: {}, onDismiss: {})
+        }
+        let long = String(repeating: "Quarterly planning review with the design teams ", count: 4)
+        for style in Store.AlertStyle.allCases {
+            XCTAssertEqual(content("Standup", style).extraHeight, 0, "\(style)")
+            XCTAssertGreaterThan(content(long, style).extraHeight, 0, "\(style)")
+        }
+        XCTAssertEqual(content("Standup").extraRowHeight(open: false, folds: true), 0)
+        XCTAssertGreaterThan(content(long).extraRowHeight(open: false, folds: true), 0, "two lines need more than one")
+        XCTAssertGreaterThan(content(long).extraRowHeight(open: true, folds: true), content(long).extraRowHeight(open: false, folds: true) - 2)
+        XCTAssertEqual(L.height([false, true], shown: 2, extra: [10, 30]), L.height([false, true], shown: 2) + 40)
+    }
+
     func testRowsOpenOneAtATimeOnAClick() {
         let block = PopupBlockState()
         var changes = 0
