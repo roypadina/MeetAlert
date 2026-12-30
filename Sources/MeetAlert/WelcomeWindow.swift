@@ -25,7 +25,10 @@ enum WelcomeWindow {
                 window = nil
             }
         }
-        if let window { AccessoryWindows.shared.show(window) }
+        if let window {
+            UsageData.holdUntilClosed(window)
+            AccessoryWindows.shared.show(window)
+        }
     }
 }
 
@@ -51,6 +54,7 @@ struct WelcomeView: View {
             row("questionmark.circle", "Icon missing?",
                 "Open MeetAlert again from Applications to get Settings, or check System Settings > Menu Bar.")
             LaunchAtLoginToggle()
+            UsageDataWelcomeToggle()
             SupportBox()
             HStack {
                 Button("Open Settings", action: onOpenSettings).pdButton(tip: "Set up alerts, calendars and phone push")
@@ -59,7 +63,7 @@ struct WelcomeView: View {
             }
         }
         .padding(24)
-        .frame(width: 440)
+        .frame(width: 480)
         .background(theme.window)
         .windowLook()
     }
@@ -89,6 +93,23 @@ struct SupportBox: View {
         }
         .padding(12)
         .pdCard()
+    }
+}
+
+/// The switch with one short line, for the Welcome window. The same in every app.
+struct UsageDataWelcomeToggle: View {
+    @AppStorage(UsageData.enabledKey) private var on = true
+
+    var body: some View {
+        if !UsageData.endpoint().isEmpty {
+            PDGroup {
+                PDToggle(
+                    "Share anonymous usage data",
+                    caption: "Once a day, with a random ID: app and macOS versions, settings, use counts and which of my other apps are installed. Change it later in Settings › Alerts › Usage Data.",
+                    isOn: Binding(get: { on }, set: { UsageData.enabled = $0 })
+                )
+            }
+        }
     }
 }
 

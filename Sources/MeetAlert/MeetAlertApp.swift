@@ -13,6 +13,7 @@ struct MeetAlertApp: App {
         let store = Store()
         self.store = store
         SettingsWindow.shared.store = store
+        UsageData.endpoint = { FeedbackWindow.app.endpoint }
         Task { @MainActor in
             FeedbackWindow.app = FeedbackApp(
                 name: "MeetAlert", slug: "meetalert", repo: "roypadina/MeetAlert",
@@ -25,7 +26,6 @@ struct MeetAlertApp: App {
                 supporterNote: "Tipped on Ko-fi? Add your Ko-fi name and your request goes to the front of my queue.",
                 onBugSent: { store.recordBugSent() })
             UsageData.slug = "meetalert"
-            UsageData.endpoint = { FeedbackWindow.app.endpoint }
             if ProcessInfo.processInfo.environment["MEETALERT_TEST"] == "1" { UsageData.blocked = true }
             UsageData.start()
             store.start()
