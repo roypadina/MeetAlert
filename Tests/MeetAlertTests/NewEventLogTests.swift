@@ -20,22 +20,24 @@ final class NewEventLogTests: XCTestCase {
         log.scan(events, calendars: calendars, now: now ?? later, horizon: end ?? horizon)
     }
 
-    private func identity(_ event: ScannedEvent) -> String {
-        EventIdentity.id(externalId: event.externalId, localId: event.localId, title: event.title,
-                         start: event.start, end: event.end)
-    }
+    private func identity(_ event: ScannedEvent) -> String { event.id }
 
     func testIdentityNormalizesOccurrenceSuffixesAndSeparatesKinds() {
-        let plain = event("abc@calendar")
-        for id in ["abc@calendar/RID=123456", "abc_R20270105@calendar", "abc_R20270105Z@calendar",
-                   "abc_R20270105T090000@calendar", "abc_R20270105T090000Z@calendar/RID=22"] {
+        let plain = event("abc@google.com")
+        for id in ["abc@google.com/RID=123456", "abc_R20270105@google.com", "abc_R20270105Z@google.com",
+                   "abc_R20270105T090000@google.com", "abc_R20270105T090000Z@google.com/RID=22"] {
             XCTAssertEqual(identity(event(id, 4, title: "Edited")), identity(plain))
         }
-        for id in ["abc/RID=123", "abc_R20270105", "abc_R20270105T090000Z"] {
-            XCTAssertEqual(identity(event(id)), identity(event("abc")))
+        XCTAssertEqual(identity(event("abc/RID=123")), identity(event("abc")))
+        // Only Google writes it like that: elsewhere two ids are two events.
+        for id in ["abc_R20270105", "abc_R20270105T090000Z", "abc_R20270105@feed.example"] {
+            XCTAssertNotEqual(identity(event(id)), identity(event("abc")))
+            XCTAssertNotEqual(identity(event(id)), identity(event("abc@feed.example")))
         }
-        XCTAssertNotEqual(identity(event("ab_R20270105c@calendar")), identity(plain))
-        XCTAssertNotEqual(identity(event("ABC@calendar")), identity(plain))
+        XCTAssertNotEqual(identity(event("ab_R20270105c@google.com")), identity(plain))
+        XCTAssertNotEqual(identity(event("ABC@google.com")), identity(plain))
+        XCTAssertNotEqual(identity(event("abc@google.com", calendar: "personal")), identity(plain))
+        XCTAssertEqual(event("abc@google.com", calendar: "personal").known, plain.known)
         let title = "  INVENTED\n\t Planning "
         XCTAssertEqual(identity(event(nil, title: title)), identity(event(nil)))
         XCTAssertNotEqual(identity(event(nil, 4, title: title)), identity(event(nil)))
@@ -81,7 +83,7 @@ final class NewEventLogTests: XCTestCase {
         var log = NewEventLog()
         _ = scan([], &log, at: base)
         let ended = event("series@server/RID=1", 0, title: "Old", repeating: true)
-        var first = event("series_R20270105T090000@server", 2, title: "Edited", repeating: true)
+        var first = event("series@server/RID=7", 2, title: "Edited", repeating: true)
         first.guests = 4
         first.hasLocation = true
         first.hasVideoLink = true
@@ -96,7 +98,7 @@ final class NewEventLogTests: XCTestCase {
         XCTAssertTrue(item.hasLocation && item.hasVideoLink && item.isRepeating)
         XCTAssertEqual(item.availability, "busy")
         log.markSeen(item, now: later)
-        let changed = event("series_R20270105Z@server/RID=42", 8, title: "Changed", repeating: true)
+        let changed = event("series@server/RID=42", 8, title: "Changed", repeating: true)
         XCTAssertTrue(scan([changed], &log).isEmpty)
     }
 
@@ -141,6 +143,71 @@ final class NewEventLogTests: XCTestCase {
         XCTAssertTrue(log.calendars.isEmpty && log.seen.isEmpty)
         XCTAssertNil(log.horizon)
         XCTAssertTrue(log.ignores(identity(moved)))
+    }
+
+    /// Dana's interview in a shared calendar is ignored. A week later the user is invited to it: same id, their own calendar.
+    func testTheSameIdInAnotherCalendarIsNotSilenced() throws {
+        var log = NewEventLog()
+        let calendars: Set<String> = ["shared", "work"]
+        _ = scan([], &log, at: base, calendars: calendars)
+        let shared = event("interview", title: "Interview", calendar: "shared")
+        let item = try XCTUnwrap(scan([shared], &log, calendars: calendars).first)
+        log.record(item, action: .ignore, maker: .user, reason: "", told: true, now: later)
+        var invited = event("interview", title: "Interview")
+        invited.guests = 4
+        XCTAssertTrue(scan([shared, invited], &log, calendars: calendars).isEmpty, "it is not new")
+        XCTAssertTrue(log.ignores(shared.id))
+        XCTAssertFalse(log.ignores(invited.id, isTwin: { _ in true }))
+        // The same when the shared one is gone, or the event was moved to the other calendar.
+        XCTAssertTrue(scan([invited], &log, calendars: calendars).isEmpty)
+        XCTAssertFalse(log.ignores(invited.id, isTwin: { _ in true }))
+    }
+
+    /// Two feeds that number their events from 1: two questions, and two answers.
+    func testTwoFeedsWithTheSameIdsAreTwoEvents() throws {
+        var log = NewEventLog()
+        let calendars: Set<String> = ["holidays", "matches"]
+        _ = scan([], &log, at: base, calendars: calendars)
+        let holiday = event("1", title: "Bank holiday", calendar: "holidays"), match = event("1", 5, title: "Cup final", calendar: "matches")
+        let both = scan([holiday, match], &log, calendars: calendars)
+        XCTAssertEqual(both.map(\.title), ["Bank holiday", "Cup final"])
+        log.record(both[0], action: .ignore, maker: .user, reason: "", told: true, now: later)
+        XCTAssertTrue(log.ignores(holiday.id))
+        XCTAssertFalse(log.ignores(match.id, isTwin: { _ in true }))
+    }
+
+    /// The same event in two calendars at once is still one question, and its Ignore holds for both while they are alike.
+    func testTheSameIdInTwoCalendarsAsksOnce() throws {
+        var log = NewEventLog()
+        let calendars: Set<String> = ["work", "personal"]
+        _ = scan([], &log, at: base, calendars: calendars)
+        let result = scan([event("same"), event("same", calendar: "personal")], &log, calendars: calendars)
+        XCTAssertEqual(result.map(\.ids), [[event("same").id, event("same", calendar: "personal").id]])
+    }
+
+    /// What was remembered before ids knew their calendar is still known.
+    func testEventsKnownByTheirPlainIdAreNotNew() {
+        var log = NewEventLog()
+        _ = scan([], &log, at: base)
+        log.seen = [event("old").known: Int(base.timeIntervalSince1970 / day)]
+        XCTAssertEqual(scan([event("old"), event("new", 4, title: "Other")], &log).map(\.title), ["Other"])
+    }
+
+    /// A hold the agent ignored becomes a meeting: it alerts. A new time alone changes nothing, nor does anything on the user's own Ignore.
+    func testAnAgentsIgnoreEndsWhenTheEventBecomesAnother() throws {
+        let hold = event("hold", title: "Hold")
+        var guests = hold, link = hold, place = hold, renamed = hold
+        (guests.guests, link.hasVideoLink, place.hasLocation, renamed.title) = (5, true, true, "Contract signing")
+        for (changed, maker, silent) in [(guests, EventDecision.Maker.agent, false), (link, .agent, false), (place, .agent, false), (renamed, .agent, false),
+                                         (event("hold", 6, title: " hold "), .agent, true), (renamed, .user, true)] {
+            var log = NewEventLog()
+            _ = scan([], &log, at: base)
+            log.record(try XCTUnwrap(scan([hold], &log).first), action: .ignore, maker: maker, reason: "Nobody else.", told: true, now: later)
+            log = try JSONDecoder().decode(NewEventLog.self, from: JSONEncoder().encode(log))
+            XCTAssertTrue(scan([changed], &log).isEmpty)
+            XCTAssertEqual(log.ignores(hold.id), silent, changed.title)
+            XCTAssertEqual(log.decisions.first?.action, silent ? .ignore : .alert)
+        }
     }
 
     func testACopyIsSilentOnlyWhileItIsOne() throws {
@@ -215,6 +282,11 @@ final class NewEventLogTests: XCTestCase {
         let weekly = [2.0, 9, 16, 23].map { event("weekly", $0, title: "Review", calendar: "personal", repeating: true) }
         let monthly = [2.0, 27].map { event("monthly", $0, title: "Review", repeating: true) }
         XCTAssertEqual(scan(weekly + monthly, &log, calendars: calendars).map(\.ids.count), [1, 1])
+        // Every second week of the same series of days.
+        let biweekly = [2.0, 16].map { event("biweekly", $0, title: "Review", repeating: true) }
+        log = NewEventLog()
+        _ = scan([], &log, at: base, calendars: calendars)
+        XCTAssertEqual(scan(weekly + biweekly, &log, calendars: calendars).map(\.ids.count), [1, 1])
     }
 
     func testADailySeriesResyncedAfterTwoWeeksIsKnown() {

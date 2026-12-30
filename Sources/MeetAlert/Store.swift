@@ -14,7 +14,7 @@ private let cgSessionCopyCurrentDictionary: CGSessionCopyCurrentDictionaryFn? = 
     return unsafeBitCast(sym, to: CGSessionCopyCurrentDictionaryFn.self)
 }()
 
-private func isScreenLocked() -> Bool {
+func isScreenLocked() -> Bool {
     guard let fn = cgSessionCopyCurrentDictionary,
           let session = fn() as? [String: Any] else { return false }
     return (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
@@ -32,7 +32,7 @@ final class Store {
         let seriesId: String?  // event identifier when the event recurs; nil for one-offs
         let calendarTitle: String
         let calendarColor: NSColor?  // Settings override, else the calendar's own macOS colour
-        var eventId = ""  // EventIdentity: the same when it is moved or renamed, and for every occurrence
+        var eventId = ""  // ScannedEvent.id: the same when it is moved or renamed, and for every occurrence
         var likeness = ""  // ScannedEvent.likeness: the same for a copy in another calendar
         var id: String { key }
     }
@@ -1276,7 +1276,7 @@ final class Store {
     func ignoredEntries() -> [(id: String, label: String)] {
         let entries = persisted.ignoredSeriesIds.union(persisted.ignoredKeys)
             .map { ($0, persisted.ignoredTitles[$0] ?? $0) }
-        let decided = newEvents.log.decisions.filter { $0.action == .ignore }
+        let decided = newEvents.log.decisions.filter { $0.action == .ignore && $0.told }
             .map { ($0.id, "\($0.title) — \($0.isRepeating ? "every occurrence" : $0.start.formatted(date: .abbreviated, time: .shortened))") }
         return (entries + decided).sorted { $0.1 < $1.1 }
     }

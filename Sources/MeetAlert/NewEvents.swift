@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// New events in the calendar: asks the user about each one, or lets their own agent tool decide and says what it decided.
-/// Silence never silences: only a click on Ignore or an agent's plain "ignore" does. No answer, a failure, a doubt or an
-/// event about to start = it alerts as always.
+/// Silence never silences: only a click on Ignore does, or an agent's plain "ignore" that was on screen. No answer, a failure, a doubt,
+/// a decision nobody saw or an event about to start = it alerts as always.
 @MainActor @Observable final class NewEvents {
     /// Something to show: a question, or a decision to tell.
     struct Item: Identifiable, Equatable {
@@ -101,6 +101,14 @@ import Observation
         // Deleted, or ignored by a filter meanwhile.
         items.removeAll { $0.isAsk && fresh[$0.id] == nil }
         pending = pending.filter { fresh[$0.key] != nil }
+        // Decided and not told yet: as it is now, or not at all when the decision fell.
+        items = items.compactMap { item in
+            guard case .told(let action, _) = item.kind else { return item }
+            guard let d = log.decisions.first(where: { $0.id == item.id }), d.action == action else { return nil }
+            var item = item
+            (item.event.title, item.event.start, item.event.end) = (d.title, d.start, d.end)
+            return item
+        }
         for (id, event) in fresh {
             if let index = items.firstIndex(where: { $0.id == id }) {
                 items[index].event = event
@@ -112,14 +120,14 @@ import Observation
         step(now: now)
     }
 
-    /// The setting went off: nothing is asked any more. What was decided stays.
+    /// The setting went off: nothing is asked any more. What was decided stays, unless nobody has seen it.
     func turnedOff() {
         dropCall()
         pending = [:]
         items = []
         var log = log
         log.forgetCalendars()
-        for i in log.decisions.indices { log.decisions[i].told = true }
+        log.decisions.removeAll { !$0.told }
         self.log = log
         present([])
     }
@@ -150,6 +158,14 @@ import Observation
             if !event.isRepeating { log.markSeen(event, now: now) }
             if !event.isRepeating || items.contains(where: { $0.id == event.id }) { pending[event.id] = nil }
             items.removeAll { $0.id == event.id && $0.isAsk }
+        }
+        // Decided, and nobody saw it in time: the same. A series keeps its decision for the next time.
+        if !isShowing() {
+            let late = Set(items.filter { !$0.isAsk && !$0.event.isRepeating && isSoon($0.event, now: now) }.map(\.id))
+            if !late.isEmpty {
+                log.decisions.removeAll { late.contains($0.id) }
+                items.removeAll { late.contains($0.id) }
+            }
         }
         let open = pending.values.filter { !isSoon($0.event, now: now) }
         if let newest = open.map(\.since).max(), let oldest = open.map(\.since).min(), agentTask == nil, !outdated,

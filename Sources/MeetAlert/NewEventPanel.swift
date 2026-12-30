@@ -46,8 +46,9 @@ final class NewEventPanel {
             // VoiceOver doesn't notice a window that is never key.
             AccessibilityNotification.Announcement(items.count == 1 ? Self.notice(items[0], events).spoken : "\(items.count) new events. They are in the MeetAlert menu.").post()
         }
-        left = Self.seconds(left: left, items, shown: shown)
-        shown = Set(items.map(\.id))
+        let page = Self.page(items, events, block: block)
+        left = Self.seconds(left: left, page, shown: shown)
+        shown = Set(page.map(\.id))
         host.rootView = AnyView(Self.view(items, events, block: block, hover: { [weak self] in self?.overCard = $0 }).environment(\.pdFloats, floats.floats))
     }
 
@@ -68,25 +69,40 @@ final class NewEventPanel {
         items.allSatisfy { shown.contains($0.id) } ? left : max(left, items.contains(where: \.isAsk) ? 60 : 12 + 3 * (items.count - 1))
     }
 
+    /// What fits on the card. The rest comes after it, with its own time: what was never drawn is never closed.
+    static func page(_ items: [NewEvents.Item], _ events: NewEvents, block: PDNoticeBlock) -> [NewEvents.Item] {
+        items.count < 2 ? items : Array(items.prefix(block.shown(items.map { notice($0, events, inGroup: true) })))
+    }
+
+    /// Its time runs only while someone is there: a closed decision counts as seen. Who reads without touching anything just gets longer.
+    static func someoneIsThere(idle: TimeInterval, locked: Bool) -> Bool { idle < 10 && !locked }
+
     private func tick() {
         if SupportPanel.micInUse() { return hide() }
-        guard !overCard, !overMenu, SupportPanel.idleSeconds() < 60 else { return }
+        guard !overCard, !overMenu, Self.someoneIsThere(idle: SupportPanel.idleSeconds(), locked: isScreenLocked()) else { return }
         left -= 1
-        if left <= 0 { events.close(events.items.map(\.id)) }
+        if left <= 0 { events.close(Self.page(events.items, events, block: block).map(\.id)) }
+    }
+
+    /// The second click of a double-click: a row goes with the first one, and the next row's button is under the pointer by then.
+    static func isSecondClick(_ event: NSEvent?) -> Bool {
+        guard let event, event.type == .leftMouseUp || event.type == .leftMouseDown else { return false }
+        return event.clickCount > 1
     }
 
     // MARK: - What it says
 
     static func view(_ items: [NewEvents.Item], _ events: NewEvents, block: PDNoticeBlock, hover: @escaping (Bool) -> Void = { _ in }) -> some View {
-        let rows = items.map { notice($0, events, inGroup: items.count > 1) }
+        let page = Self.page(items, events, block: block), rows = page.map { notice($0, events, inGroup: items.count > 1) }
         let view: PDNoticeView
         if items.count == 1 {
             view = PDNoticeView(rows[0], style: .hairline, compact: true, onDismiss: { events.close([items[0].id]) }, onHover: hover)
         } else {
-            let asks = items.contains(where: \.isAsk)
+            let asks = page.contains(where: \.isAsk), isAll = page.count == items.count
             var all = PDNotice("\(items.count) new events", role: .news, symbol: "calendar.badge.plus")
             all.rows = rows
-            all.close = PDNoticeAction("Close All", tip: asks ? "Close; what you didn't answer alerts as usual" : "Close; the decisions stay")
+            if !isAll { all.stateDetail = "first \(page.count)" }
+            all.close = PDNoticeAction(isAll ? "Close All" : "Close These", tip: asks ? "Close; what you didn't answer alerts as usual" : "Close; the decisions stay")
             view = PDNoticeView(all, style: .group, compact: true, block: block, onDismiss: {}, onHover: hover)
         }
         return view.environment(\.pdTheme, Theme.look)
@@ -94,11 +110,12 @@ final class NewEventPanel {
 
     static func notice(_ item: NewEvents.Item, _ events: NewEvents, inGroup: Bool = false) -> PDNotice {
         let event = item.event, series = event.isRepeating
+        let title = event.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")  // a line break would hide the rest of it
         func button(_ title: String, _ action: EventDecision.Action, prominent: Bool = false, short: String? = nil) -> PDNoticeAction {
             // A row of a group draws a second button that has a symbol as the symbol alone, so there the words come without one.
             PDNoticeAction(title, symbol: inGroup && short == nil ? nil : action == .alert ? "bell" : "bell.slash", prominent: prominent,
                            tip: (action == .alert ? "MeetAlert alerts you before it" : "MeetAlert stays silent for it") + (series ? ", every time it repeats" : ""),
-                           short: short) { events.choose(item.id, action) }
+                           short: short) { if !isSecondClick(NSApplication.shared.currentEvent) { events.choose(item.id, action) } }
         }
         var n: PDNotice
         switch item.kind {
@@ -110,14 +127,17 @@ final class NewEventPanel {
             n.urgent = true  // both answers show in a group without a click
         case .told(let action, let reason):
             n = PDNotice(action == .alert ? "Will alert" : "Ignored", role: action == .alert ? .ready : .waiting, symbol: action == .alert ? "bell" : "bell.slash")
-            if inGroup { n.who = reason } else { n.quote = reason.isEmpty ? nil : reason }
+            n.quote = reason.isEmpty ? nil : reason
+            if inGroup { n.who = [when(event), reason].filter { !$0.isEmpty }.joined(separator: " · ") }  // a closed row has no place line
             n.primary = action == .alert ? button("Ignore Instead", .ignore, short: "Ignore") : button("Alert Instead", .alert, short: "Alert")
         }
         n.id = item.id
-        n.headline = event.title
-        n.title = inGroup ? event.title : nil
+        n.headline = title
+        n.title = inGroup ? title : nil
         n.place = "\(when(event)) · \(event.calendarTitle)"
-        n.close = PDNoticeAction("Close", tip: item.isAsk ? "Close; it alerts as usual" : "Close; the decision stays") { events.close([item.id]) }
+        n.close = PDNoticeAction("Close", tip: item.isAsk ? "Close; it alerts as usual" : "Close; the decision stays") {
+            if !isSecondClick(NSApplication.shared.currentEvent) { events.close([item.id]) }
+        }
         return n
     }
 

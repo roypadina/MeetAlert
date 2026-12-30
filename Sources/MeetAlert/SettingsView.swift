@@ -383,9 +383,9 @@ struct NewEventSettings: View {
         let who = switch d.maker {
         case .user: "You decided"
         case .agent: d.reason.isEmpty ? "Decided by the agent" : d.reason
-        case .nobody: "No answer"
+        case .nobody: d.reason.isEmpty ? "No answer" : d.reason
         }
-        return "\(when) · \(who)"
+        return "\(when) · \(who)" + (d.action == .ignore && !d.told ? " · Alerts until you have seen this in the pop-up" : "")
     }
 }
 

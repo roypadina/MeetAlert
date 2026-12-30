@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import PadinaDesignSystem
 import XCTest
 @testable import MeetAlert
 
@@ -74,7 +75,7 @@ final class NewEventsTests: XCTestCase {
         XCTAssertTrue(asked.isEmpty, "the agent is off")
         events.choose(events.items[0].id, .ignore)
         XCTAssertTrue(events.items.isEmpty)
-        XCTAssertTrue(events.ignores(EventIdentity.id(externalId: "b", localId: nil, title: "", start: start, end: start)))
+        XCTAssertTrue(events.ignores(event("b", "").id))
         scan(events, [event("a", "Standup"), event("b", "Design review, moved", inHours: 70)])
         events.step(now: Date().addingTimeInterval(60))
         XCTAssertTrue(events.items.isEmpty, "a moved and renamed event is not new")
@@ -95,7 +96,7 @@ final class NewEventsTests: XCTestCase {
         appear(make(), [event("b", "Design review")])
         showing = false
         let again = make()
-        XCTAssertFalse(again.ignores(EventIdentity.id(externalId: "b", localId: nil, title: "", start: start, end: start)))
+        XCTAssertFalse(again.ignores(event("b", "").id))
         scan(again, [event("b", "Design review")], at: Date().addingTimeInterval(-30))
         again.step()
         XCTAssertEqual(again.items.count, 1)
@@ -125,7 +126,7 @@ final class NewEventsTests: XCTestCase {
         appear(events, [event("b", "Quick call", inHours: 0.1)])
         XCTAssertTrue(events.items.isEmpty)
         XCTAssertTrue(asked.isEmpty)
-        XCTAssertFalse(events.ignores(EventIdentity.id(externalId: "b", localId: nil, title: "", start: start, end: start)))
+        XCTAssertFalse(events.ignores(event("b", "").id))
     }
 
     func testFilteredOrDeletedEventsAreNotAsked() {
@@ -180,7 +181,7 @@ final class NewEventsTests: XCTestCase {
         let focus = events.items.first { $0.event.title == "Focus time" }!
         XCTAssertEqual(focus.kind, .told(.ignore, reason: "Nobody else is in it."))
         XCTAssertEqual(events.items.first { $0.event.title == "Hold" }?.kind, .ask(note: "Claude isn't sure."))
-        XCTAssertTrue(events.ignores(focus.id))
+        XCTAssertFalse(events.ignores(focus.id), "nobody has seen it")
         XCTAssertEqual(choices, [nil], "decided, not by the user, and one tick for the batch")
         events.choose(focus.id, .alert)
         XCTAssertFalse(events.ignores(focus.id))
@@ -439,10 +440,89 @@ final class NewEventsTests: XCTestCase {
         XCTAssertTrue(shown.isEmpty)
         let again = make()
         XCTAssertEqual(again.items.map(\.kind), [.told(.ignore, reason: "Nobody else.")])
-        XCTAssertTrue(again.ignores(again.items[0].id))
+        XCTAssertFalse(again.ignores(again.items[0].id), "it alerts until someone has seen it")
         again.close([again.items[0].id])
         XCTAssertTrue(make().items.isEmpty)
         XCTAssertTrue(make().ignores(again.recent[0].id), "read, not taken back")
+    }
+
+    /// Off and on, another event, too late: a decision nobody saw silences nothing afterwards.
+    func testADecisionNobodySawInTimeAlerts() async {
+        for (repeating, lapse) in [(false, { $0.turnedOff() }), (false, { self.scan($0, [self.event("b", "Contract signing", inHours: 3)]) }),
+                                   (false, { $0.step(now: Date().addingTimeInterval(2.9 * 3600)) }),
+                                   (true, { $0.turnedOff() })] as [(Bool, (NewEvents) -> Void)] {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent("new-events.json"))
+            showing = false
+            let events = make()
+            config.agentDecides = true
+            free = false
+            answer = { self.result($0, ["Hold": AgentAnswer(verdict: .ignore, reason: "Nobody else.")]) }
+            appear(events, [event("b", "Hold", inHours: 3, repeating: repeating)])
+            await until("decided") { events.items.count == 1 }
+            let id = events.items[0].id
+            XCTAssertFalse(events.ignores(id))
+            lapse(events)
+            XCTAssertTrue(events.items.isEmpty)
+            XCTAssertFalse(events.ignores(id))
+            XCTAssertFalse(events.log.decisions.contains { $0.action == .ignore })
+            XCTAssertFalse(make().ignores(id))
+        }
+    }
+
+    func testASeriesKeepsItsUnseenDecisionForTheNextTime() async {
+        let events = make()
+        config.agentDecides = true
+        free = false
+        answer = { self.result($0, ["Hold": AgentAnswer(verdict: .ignore, reason: "Nobody else.")]) }
+        appear(events, [event("b", "Hold", inHours: 3, repeating: true)])
+        await until("decided") { events.items.count == 1 }
+        events.step(now: Date().addingTimeInterval(2.9 * 3600))
+        XCTAssertEqual(events.items.count, 1)
+        XCTAssertFalse(events.ignores(events.items[0].id))
+    }
+
+    /// Nine decisions: four are not on the first card, and its end closes only the five that are.
+    func testOnlyWhatWasDrawnIsClosed() async {
+        let events = make()
+        config.agentDecides = true
+        answer = { list in self.result(list, Dictionary(uniqueKeysWithValues: list.map { ($0.title, AgentAnswer(verdict: .ignore, reason: "Nobody else.")) })) }
+        appear(events, (0..<9).map { event("e\($0)", "Hold \($0)", inHours: 48 + Double($0)) })
+        await until("decided") { events.items.count == 9 }
+        let block = PDNoticeBlock(compact: true)
+        let page = NewEventPanel.page(events.items, events, block: block)
+        XCTAssertEqual(page.count, 5)
+        events.close(page.map(\.id))
+        XCTAssertEqual(events.items.map(\.event.title), ["Hold 5", "Hold 6", "Hold 7", "Hold 8"])
+        XCTAssertTrue(page.allSatisfy { events.ignores($0.id) })
+        XCTAssertFalse(events.items.contains { events.ignores($0.id) })
+        block.room = 170
+        XCTAssertLessThan(NewEventPanel.page(events.items, events, block: block).count, 4, "a low screen draws fewer")
+    }
+
+    func testThePopUpsTimeRunsOnlyWhileSomeoneIsThere() {
+        XCTAssertTrue(NewEventPanel.someoneIsThere(idle: 3, locked: false))
+        XCTAssertFalse(NewEventPanel.someoneIsThere(idle: 12, locked: false))
+        XCTAssertFalse(NewEventPanel.someoneIsThere(idle: 0, locked: true))
+    }
+
+    /// The first click takes its row away, and the next row's button is there for the second.
+    func testADoubleClickAnswersOneRow() throws {
+        func click(_ type: NSEvent.EventType, _ count: Int) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: count, pressure: 0))
+        }
+        XCTAssertFalse(NewEventPanel.isSecondClick(try click(.leftMouseUp, 1)))
+        XCTAssertTrue(NewEventPanel.isSecondClick(try click(.leftMouseUp, 2)))
+        XCTAssertFalse(NewEventPanel.isSecondClick(nil), "VoiceOver, or the menu")
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: " ",
+                                                 charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+        XCTAssertFalse(NewEventPanel.isSecondClick(key))
+    }
+
+    func testTheWholeTitleAndTheTimeShowInAClosedRow() {
+        let item = NewEvents.Item(event: NewEventLookTests.event("Focus time\nBoard meeting"), kind: .told(.ignore, reason: "Focus time."))
+        let row = NewEventPanel.notice(item, make(), inGroup: true)
+        XCTAssertEqual(row.title, "Focus time Board meeting")
+        XCTAssertEqual(row.who, "\(NewEventPanel.when(item.event)) · Focus time.")
     }
 
     func testTurningItOffAndOnAsksNothingOld() {

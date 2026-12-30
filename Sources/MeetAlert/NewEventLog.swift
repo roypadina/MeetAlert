@@ -17,12 +17,12 @@ struct ScannedEvent: Equatable, Sendable {
     var availability = "unknown"
     var isFiltered = false
 
-    var hashes: (id: String, print: String)?  // not private: with older compilers that hides the initializer
+    var hashes: (id: String, known: String, print: String)?  // not private: with older compilers that hides the initializer
 
     /// With its two hashes made: a year of events is too many of them for the main thread.
     func hashed() -> ScannedEvent {
         var event = self
-        if hashes == nil { event.hashes = (id, fingerprint) }
+        if hashes == nil { event.hashes = (id, known, fingerprint) }
         return event
     }
 
@@ -31,9 +31,17 @@ struct ScannedEvent: Equatable, Sendable {
         "\(fingerprint) \(isAllDay) \(isRepeating) \(guests) \(hasVideoLink) \(hasLocation) \(availability)"
     }
 
-    var id: String {
-        hashes?.id ?? EventIdentity.id(externalId: externalId, localId: localId, title: title, start: start, end: end)
+    /// This event in this calendar. The same event in another calendar is another one here: it can come much later and be something else to
+    /// the user (a shared calendar's interview, and then the invitation to it), and two feeds can both number their events from 1.
+    var id: String { hashes?.id ?? EventIdentity.placed(known, in: calendarId) }
+
+    /// The event in whatever calendar: only good for "not new", never for an Ignore.
+    var known: String {
+        hashes?.known ?? EventIdentity.id(externalId: externalId, localId: localId, title: title, start: start, end: end)
     }
+
+    /// What an agent's Ignore rests on.
+    fileprivate var basis: String { EventIdentity.basis(title: title, guests: guests, hasVideoLink: hasVideoLink, hasLocation: hasLocation) }
 
     fileprivate var fingerprint: String {
         hashes?.print ?? EventIdentity.fingerprint(title: title, start: start, end: end)
@@ -60,11 +68,15 @@ struct NewEvent: Identifiable, Equatable, Sendable {
     var hasVideoLink: Bool
     var hasLocation: Bool
     var availability: String
-    var prints: Set<String> = []  // fingerprints of its next occurrences: a series that comes back with another id is still known
+    var prints: Set<String> = []  // what else it is known by: its id in any calendar, and fingerprints of its next occurrences, for a series that comes back with another id
+}
+
+extension NewEvent {
+    fileprivate var basis: String { EventIdentity.basis(title: title, guests: guests, hasVideoLink: hasVideoLink, hasLocation: hasLocation) }
 }
 
 enum EventIdentity {
-    private static let occurrenceSuffix = #"_R[0-9]{8}(?:T[0-9]{6})?Z?(?=@|$)"#
+    private static let occurrenceSuffix = #"_R[0-9]{8}(?:T[0-9]{6})?Z?(?=@google\.com$)"#  // "This and following events"
 
     static func id(externalId: String?, localId: String?, title: String, start: Date, end: Date) -> String {
         if let externalId = normalized(externalId) { return hash("x:\(externalId)") }
@@ -73,8 +85,17 @@ enum EventIdentity {
     }
 
     static func fingerprint(title: String, start: Date, end: Date) -> String {
-        let title = title.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return hash("f:\(title)|\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)")
+        hash("f:\(plain(title))|\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)")
+    }
+
+    static func placed(_ id: String, in calendar: String) -> String { hash("c:\(calendar)|\(id)") }
+
+    static func basis(title: String, guests: Int, hasVideoLink: Bool, hasLocation: Bool) -> String {
+        hash("b:\(plain(title))|\(guests > 0)|\(hasVideoLink)|\(hasLocation)")
+    }
+
+    private static func plain(_ title: String) -> String {
+        title.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private static func normalized(_ id: String?) -> String? {
@@ -106,6 +127,7 @@ struct EventDecision: Codable, Equatable, Identifiable {
     var reason: String
     var date: Date
     var told: Bool
+    var basis: String?  // EventIdentity.basis when it was made
 }
 
 struct NewEventLog: Codable, Equatable {
@@ -158,7 +180,7 @@ struct NewEventLog: Codable, Equatable {
             return first(live.filter { !$0.isFiltered }) ?? first(live) ?? first(occurrences)
         }
         // One event in two calendars has two ids: asked about once. Two of one calendar are never copies, nor are two series that
-        // only meet on some days (one calendar may show less far ahead than the other).
+        // only meet on some days: one calendar may show less far ahead than the other, but up to there they are the same.
         var groups: [String: Set<String>] = [:]
         for (id, occurrences) in byId {
             guard let face = face(occurrences) else { continue }
@@ -166,9 +188,9 @@ struct NewEventLog: Codable, Equatable {
         }
         let copies = groups.values.flatMap { ids -> [Set<String>] in
             let places = ids.map { Set((byId[$0] ?? []).map(\.calendarId)) }
-            let days = ids.map { Set((byId[$0] ?? []).filter { $0.end > now }.map(\.fingerprint)) }
+            let days = ids.map { (byId[$0] ?? []).filter { $0.end > now }.sorted { $0.start < $1.start }.map(\.fingerprint) }
             let most = days.max { $0.count < $1.count } ?? []
-            let isOne = places.reduce(0) { $0 + $1.count } == places.reduce(Set()) { $0.union($1) }.count && days.allSatisfy { $0.isSubset(of: most) }
+            let isOne = places.reduce(0) { $0 + $1.count } == places.reduce(Set()) { $0.union($1) }.count && days.allSatisfy { most.starts(with: $0) }
             return isOne ? [ids] : ids.map { [$0] }
         }
 
@@ -179,7 +201,7 @@ struct NewEventLog: Codable, Equatable {
             let occurrences = ids.flatMap { byId[$0] ?? [] }
             let live = occurrences.filter { $0.end > now }
             guard let event = face(occurrences) else { continue }
-            let next = Set(live.map(\.fingerprint))
+            let next = Set(live.map(\.fingerprint)).union(occurrences.map(\.known))
             let item = NewEvent(id: event.id, ids: ids, title: event.title, start: event.start, end: event.end,
                                 isAllDay: event.isAllDay, calendarId: event.calendarId, calendarTitle: event.calendarTitle,
                                 isRepeating: event.isRepeating, guests: event.guests, hasVideoLink: event.hasVideoLink,
@@ -201,6 +223,11 @@ struct NewEventLog: Codable, Equatable {
             decisions[index].title = event.title
             decisions[index].start = event.start
             decisions[index].end = event.end
+            // The agent ignored something else: a hold became a meeting. The user's own Ignore stays with the event.
+            if decisions[index].maker == .agent, decisions[index].action == .ignore, let basis = decisions[index].basis, basis != event.basis {
+                (decisions[index].action, decisions[index].maker, decisions[index].told) = (.alert, .nobody, true)
+                decisions[index].reason = "It changed after the agent ignored it."
+            }
         }
 
         self.horizon = horizon
@@ -221,7 +248,7 @@ struct NewEventLog: Codable, Equatable {
         decisions.removeAll { ids.contains($0.id) }
         decisions.insert(EventDecision(id: event.id, ids: ids, title: event.title, calendarTitle: event.calendarTitle,
                                        start: event.start, end: event.end, isRepeating: event.isRepeating,
-                                       action: action, maker: maker, reason: reason, date: now, told: told),
+                                       action: action, maker: maker, reason: reason, date: now, told: told, basis: event.basis),
                          at: decisions.firstIndex { $0.date <= now } ?? decisions.endIndex)
         markSeen(event, now: now)
     }
@@ -236,10 +263,11 @@ struct NewEventLog: Codable, Equatable {
         decisions.insert(decision, at: decisions.firstIndex { $0.date <= now } ?? decisions.endIndex)
     }
 
-    /// The event itself, wherever it moves. A copy that was asked about with it only while it still is one: `isTwin` says whether
-    /// the event with this id is alike right now (`likeness`). A look-alike that came later is never silenced.
+    /// The event itself, also at another time or with another title. A copy that was asked about with it only while it still is one: `isTwin` says whether
+    /// the event with this id is alike right now (`likeness`). A look-alike that came later is never silenced, nor is anything on a
+    /// decision that nobody has seen yet.
     func ignores(_ id: String, isTwin: (String) -> Bool = { _ in false }) -> Bool {
-        decisions.contains { $0.action == .ignore && ($0.id == id || ($0.ids.contains(id) && isTwin($0.id))) }
+        decisions.contains { $0.action == .ignore && $0.told && ($0.id == id || ($0.ids.contains(id) && isTwin($0.id))) }
     }
 
     mutating func forgetCalendars() {

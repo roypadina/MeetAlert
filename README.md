@@ -327,16 +327,22 @@ with **Alert** and **Ignore**.
 
 - **No answer means it alerts as usual.** The pop-up never takes the keyboard, waits while you type, are on a call or have
   an alert open, and is also in the menu under **New Events**.
+- **An Ignore is for that event in that calendar.** It stays with the event when that is moved to another time or renamed. The
+  same event in a second calendar is silent with it only while both are alike; moved to another calendar, or if you are
+  invited to it later, it alerts.
 - **Only new events.** Moved, renamed or re-synced events never ask, and neither does anything that was there when you
   turned it on or added a calendar. A repeating meeting asks once, for the whole series. An event your filters skip never
   asks, and one that starts within minutes just alerts.
-- **Many at once** come as one group.
+- **Many at once** come as one group, five at a time.
 
 **Let an agent decide** uses the `claude` (Haiku) or `codex` command line tool that you already have, on your own plan. You
 write the rules in your own words, and the pop-up tells you what it decided and why; one click turns it around, there or
 later under **Recent Decisions**.
 
 - It runs without tools, plug-ins, project files or a saved session, at most 20 times a day, several new events in one call.
+- What it ignores still alerts until the pop-up has shown you the decision. The pop-up waits until you are at your Mac, and its
+  time runs only while you are there. If the event is about to start before that, it alerts.
+- If an event it ignored gets another title, guests, a video link or a place, that decision ends and the event alerts.
 - If it isn't sure, fails, isn't signed in or takes longer than a minute, you are asked. A failure never ignores an event.
 - MeetAlert checks first that the tool is signed in with a plan. With an API key it makes no call and asks you instead. A call that counts as paid extra use pauses the agent until your plan's limit resets.
 - If MeetAlert doesn't find the command, enter its location in Settings. What is sent: see [Privacy](#privacy).
