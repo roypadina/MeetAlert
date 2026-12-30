@@ -294,6 +294,23 @@ final class EventAgentTests: XCTestCase {
         await expect(.overPlan(until: Date(timeIntervalSince1970: 1_798_644_600)), path: path, timeout: 0.7)
     }
 
+    func testSettingsLearnsWhetherTheToolIsSignedIn() async throws {
+        let directory = try testDirectory()
+        let good = try script(in: directory, name: "good", "exit 1")
+        let out = try script(in: directory, name: "out", signIn: #"{"loggedIn":false,"authMethod":"none"}"#, "exit 1")
+        let key = try script(in: directory, name: "key", signIn: #"{"loggedIn":true,"authMethod":"api_key"}"#, "exit 1")
+        let found = [await EventAgent.signInProblem(.claude, executable: good), await EventAgent.signInProblem(.claude, executable: out),
+                     await EventAgent.signInProblem(.claude, executable: key), await EventAgent.signInProblem(.codex, executable: out)]
+        XCTAssertEqual(found, [nil, .signedOut, .apiKey, .signedOut])
+    }
+
+    /// `LIVE_SIGN_IN=<path> …`: what the real tool says when MeetAlert starts it. No model call.
+    func testRealSignIn() async throws {
+        let path = ProcessInfo.processInfo.environment["LIVE_SIGN_IN"] ?? ""
+        try XCTSkipIf(path.isEmpty, "dev-only")
+        print("LIVE sign-in:", await EventAgent.signInProblem(.claude, executable: path) as Any)
+    }
+
     func testTwoResultsAreNoAnswer() {
         let result = #"{"type":"result","subtype":"success","is_error":false,"structured_output":{"decisions":[]}}"#
         let failed = #"{"type":"result","subtype":"error_during_execution","is_error":true}"#

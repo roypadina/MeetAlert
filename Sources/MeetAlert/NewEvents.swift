@@ -28,6 +28,8 @@ import Observation
     private(set) var items: [Item] = []
     /// Why the agent did not decide last time. nil: it did, or was never asked.
     private(set) var problem: AgentProblem?
+    /// What stands in the tool's way before anything was asked: Settings looks when it opens, also while the agent is still off.
+    private(set) var signIn: AgentProblem?
     @ObservationIgnored private var pending: [String: Pending] = [:]  // new, neither asked nor decided yet
     @ObservationIgnored private var agentTask: Task<Void, Never>?
     @ObservationIgnored private var agentConfig: Store.Config?  // what the running call was started with
@@ -46,6 +48,8 @@ import Observation
         try await EventAgent.decide($0, rules: $1.agentRules, tool: $1.agentTool, executable: $2, now: Date())
     }
 
+    @ObservationIgnored var checkTool: (AgentTool, String) async -> AgentProblem? = { await EventAgent.signInProblem($0, executable: $1) }
+
     init(directory: URL) {
         file = directory.appendingPathComponent("new-events.json")
         guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(NewEventLog.self, from: data) else { return }
@@ -55,6 +59,16 @@ import Observation
     }
 
     func ignores(_ id: String, isTwin: (String) -> Bool = { _ in false }) -> Bool { log.ignores(id, isTwin: isTwin) }
+
+    /// Asks the tool whether it is signed in. Sends nothing.
+    func checkSignIn() async {
+        let c = config()
+        guard c.askAboutNewEvents, let path = findTool(c) else { return signIn = nil }
+        let found = await checkTool(c.agentTool, path)
+        guard !Task.isCancelled, c.agentTool == config().agentTool, c.agentPath == config().agentPath else { return }
+        signIn = found
+        if found == nil, problem == .signedOut || problem == .apiKey { problem = nil }  // put right meanwhile
+    }
 
     // MARK: - Finding
 

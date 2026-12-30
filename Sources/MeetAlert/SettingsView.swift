@@ -301,6 +301,10 @@ struct NewEventSettings: View {
         .onAppear(perform: find)
         .onChange(of: store.config.agentTool, find)
         .onChange(of: store.config.agentPath, find)
+        .task(id: "\(store.config.askAboutNewEvents) \(tool) \(found ?? "")") { await store.newEvents.checkSignIn() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await store.newEvents.checkSignIn() }  // back from Terminal, signed in
+        }
         .onChange(of: store.config.agentRules) { _, rules in
             if rules.count > EventAgent.maxRules { store.config.agentRules = String(rules.prefix(EventAgent.maxRules)) }
         }
@@ -349,6 +353,16 @@ struct NewEventSettings: View {
         if found == nil {
             return store.config.agentPath.isEmpty ? "The \(tool.command) command wasn't found on this Mac. Install it, or enter its location below."
                 : "There is no \(tool.command) command at this location."
+        }
+        // Before the switch is on, too: turned on like this, it would only ask.
+        let then = store.config.agentDecides ? "Until then you are asked about every new event." : "Turned on like this, it would only ask you."
+        switch store.newEvents.signIn {
+        case .signedOut:
+            return "\(tool.name) is not signed in when MeetAlert starts it. \(then) Run \(tool.command) in Terminal and sign in. "
+                + "If it already works there, enter below the location of a script that starts it the same way."
+        case .apiKey: return "\(tool.name) is not signed in with a plan. Every call could cost money, so MeetAlert makes none. \(then)"
+        case .some: return "\(tool.name) didn't answer when MeetAlert asked whether it is signed in. An update may help. \(then)"
+        case nil: break
         }
         guard store.config.agentDecides else { return "" }
         if let until = store.newEvents.log.pausedUntil, until > Date() {

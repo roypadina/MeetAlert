@@ -257,6 +257,20 @@ final class NewEventsTests: XCTestCase {
         XCTAssertNil(events.problem)
     }
 
+    func testSignInIsKnownBeforeTheAgentIsTurnedOn() async {
+        let events = make()
+        var says: AgentProblem? = .signedOut
+        events.checkTool = { _, _ in says }
+        await events.checkSignIn()
+        XCTAssertEqual(events.signIn, .signedOut)
+        says = nil
+        await events.checkSignIn()
+        XCTAssertNil(events.signIn)
+        config.askAboutNewEvents = false
+        events.checkTool = { _, _ in XCTFail("nothing is started while the setting is off"); return nil }
+        await events.checkSignIn()
+    }
+
     func testPaidExtraUseIsKeptWhenAGoodAnswerWasStopped() async {
         let events = make()
         config.agentDecides = true

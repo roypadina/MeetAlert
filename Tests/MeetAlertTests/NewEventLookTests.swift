@@ -52,6 +52,9 @@ final class NewEventLookTests: XCTestCase {
             let store = Store(configDir: config)
             store.config.askAboutNewEvents = true
             store.newEvents.findTool = { _ in "/opt/homebrew/bin/claude" }
+            store.newEvents.checkTool = { _, _ in .signedOut }
+            try png(settings(store), "settings-signed-out-\(dark ? "dark" : "light")", dark: dark, dir)
+            store.newEvents.checkTool = { _, _ in nil }
             try png(settings(store), "settings-ask-\(dark ? "dark" : "light")", dark: dark, dir)
             store.config.agentDecides = true
             for (item, action, maker, reason) in [(sync, EventDecision.Action.alert, EventDecision.Maker.nobody, ""), (lunch, .ignore, .user, ""),

@@ -242,11 +242,7 @@ enum EventAgent {
                         try privateDirectory(empty)
                         let env = environment(executable: executable, home: NSHomeDirectory(), user: NSUserName())
                         // Before any event is sent: only a sign-in with the user's own plan. Asking costs nothing.
-                        var login = Data()
-                        let signedIn = try run(executable, arguments: tool == .claude ? ["auth", "status"] : ["login", "status"], environment: env,
-                                            directory: empty, input: Data(), timeout: min(timeout, 15), cancelled: cancelled,
-                                            combineOutput: tool == .codex, output: &login)
-                        try checkSignIn(tool, status: signedIn, login)
+                        try signIn(tool, executable, directory: empty, timeout: min(timeout, 15), cancelled: cancelled)
                         if tool == .codex {
                             do { try Data(schema.utf8).write(to: schemaFile, options: .atomic) }
                             catch { throw AgentProblem.failed }
@@ -289,6 +285,30 @@ enum EventAgent {
     private static func boolean(_ value: Any?) -> Bool? {
         guard let value = value as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
         return value.boolValue
+    }
+
+    /// Is the tool signed in with a plan, when MeetAlert starts it? For Settings; nothing is sent. nil: yes.
+    static func signInProblem(_ tool: AgentTool, executable: String) async -> AgentProblem? {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("meetalert-agent")
+                    let empty = directory.appendingPathComponent("empty")
+                    try privateDirectory(directory)
+                    try privateDirectory(empty)
+                    try signIn(tool, executable, directory: empty, timeout: 15, cancelled: OSAllocatedUnfairLock(initialState: false))
+                    done.resume(returning: nil)
+                } catch { done.resume(returning: error as? AgentProblem ?? .failed) }
+            }
+        }
+    }
+
+    private static func signIn(_ tool: AgentTool, _ executable: String, directory: URL, timeout: TimeInterval, cancelled: OSAllocatedUnfairLock<Bool>) throws {
+        var output = Data()
+        let status = try run(executable, arguments: tool == .claude ? ["auth", "status"] : ["login", "status"],
+                             environment: environment(executable: executable, home: NSHomeDirectory(), user: NSUserName()), directory: directory,
+                             input: Data(), timeout: timeout, cancelled: cancelled, combineOutput: tool == .codex, output: &output)
+        try checkSignIn(tool, status: status, output)
     }
 
     /// Anything but a known sign-in with a plan (an API key, a cloud provider, a word we don't know) may cost money for every call.
