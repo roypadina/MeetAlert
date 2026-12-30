@@ -1,0 +1,274 @@
+import Foundation
+import Observation
+
+/// New events in the calendar: asks the user about each one, or lets their own agent tool decide and says what it decided.
+/// Silence never silences: only a click on Ignore or an agent's plain "ignore" does. No answer, a failure, a doubt or an
+/// event about to start = it alerts as always.
+@MainActor @Observable final class NewEvents {
+    /// Something to show: a question, or a decision to tell.
+    struct Item: Identifiable, Equatable {
+        enum Kind: Equatable { case ask(note: String), told(EventDecision.Action, reason: String) }
+        var event: NewEvent
+        var kind: Kind
+        var id: String { event.id }
+        var isAsk: Bool { if case .ask = kind { true } else { false } }
+    }
+
+    private struct Pending { var event: NewEvent; var since: Date }
+
+    static let recentCount = 10
+    /// An event must look the same this long before anyone is asked: the calendar saves "New Event" before its title is typed,
+    /// and a sync brings its events in one by one. A sync that never rests is cut off at `longestWait`.
+    static let settle: TimeInterval = 20, longestWait: TimeInterval = 180
+
+    private(set) var log = NewEventLog() { didSet { if log != oldValue { save() } } }
+    /// The disk said no: tried again with every tick, also while the setting is off.
+    private(set) var unsaved = false
+    /// Oldest first.
+    private(set) var items: [Item] = []
+    /// Why the agent did not decide last time. nil: it did, or was never asked.
+    private(set) var problem: AgentProblem?
+    @ObservationIgnored private var pending: [String: Pending] = [:]  // new, neither asked nor decided yet
+    @ObservationIgnored private var agentTask: Task<Void, Never>?
+    @ObservationIgnored private var agentConfig: Store.Config?  // what the running call was started with
+    @ObservationIgnored private var changed = false  // the calendar did, after the last scan
+    @ObservationIgnored private var scannedConfig: Store.Config?  // the settings of the last scan
+    @ObservationIgnored private var recheck: Task<Void, Never>?
+
+    @ObservationIgnored private let file: URL
+    @ObservationIgnored var config: () -> Store.Config = { Store.Config() }
+    @ObservationIgnored var free: () -> Bool = { false }  // someone is at the desk and nothing else is going on
+    @ObservationIgnored var onChoice: (EventDecision?) -> Void = { _ in }  // the user's own; nil: the agent decided some
+    @ObservationIgnored var present: ([Item]) -> Void = { _ in }  // empty: close
+    @ObservationIgnored var isShowing: () -> Bool = { false }
+    @ObservationIgnored var findTool: (Store.Config) -> String? = { EventAgent.find($0.agentTool, custom: $0.agentPath) }
+    @ObservationIgnored var decide: ([NewEvent], Store.Config, String) async throws -> AgentResult = {
+        try await EventAgent.decide($0, rules: $1.agentRules, tool: $1.agentTool, executable: $2, now: Date())
+    }
+
+    init(directory: URL) {
+        file = directory.appendingPathComponent("new-events.json")
+        guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(NewEventLog.self, from: data) else { return }
+        log = saved
+        // Decided, but the app quit before it could say so.
+        items = log.decisions.filter { $0.maker == .agent && !$0.told }.reversed().map { Item(event: Self.event($0), kind: .told($0.action, reason: $0.reason)) }
+    }
+
+    func ignores(_ id: String, isTwin: (String) -> Bool = { _ in false }) -> Bool { log.ignores(id, isTwin: isTwin) }
+
+    // MARK: - Finding
+
+    /// The calendar changed, or what the user ignores in it. Until the next scan nothing is sent, asked or decided, and a running call stops.
+    func calendarChanged() {
+        changed = true
+        dropCall()
+    }
+
+    /// Settings, or config.json by hand: at once, not with the next tick.
+    func configChanged(from old: Store.Config, to new: Store.Config) {
+        if !Self.sameCalendar(old, new) { calendarChanged() }
+        if !Self.sameAgent(old, new) || old.askAboutNewEvents != new.askAboutNewEvents {
+            dropCall()
+            problem = nil  // what went wrong before says nothing any more
+        }
+    }
+
+    private var outdated: Bool { changed || scannedConfig.map { !Self.sameCalendar($0, config()) } ?? true }
+
+    /// The same events come out of the calendar.
+    static func sameCalendar(_ a: Store.Config, _ b: Store.Config) -> Bool {
+        a.calendarIds == b.calendarIds && a.ignoreAllDay == b.ignoreAllDay && a.ignoreKeywords == b.ignoreKeywords
+    }
+
+    /// The whole calendar as it is now.
+    func scanned(_ events: [ScannedEvent], calendars: Set<String>, horizon: Date, now: Date = Date()) {
+        guard config().askAboutNewEvents, !calendars.isEmpty else { return }
+        let fresh = Dictionary(log.scan(events, calendars: calendars, now: now, horizon: horizon).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Deleted, or ignored by a filter meanwhile.
+        items.removeAll { $0.isAsk && fresh[$0.id] == nil }
+        pending = pending.filter { fresh[$0.key] != nil }
+        for (id, event) in fresh {
+            if let index = items.firstIndex(where: { $0.id == id }) {
+                items[index].event = event
+            } else if pending[id]?.event != event {
+                pending[id] = Pending(event: event, since: now)
+            }
+        }
+        (changed, scannedConfig) = (false, config())
+        step(now: now)
+    }
+
+    /// The setting went off: nothing is asked any more. What was decided stays.
+    func turnedOff() {
+        dropCall()
+        pending = [:]
+        items = []
+        var log = log
+        log.forgetCalendars()
+        for i in log.decisions.indices { log.decisions[i].told = true }
+        self.log = log
+        present([])
+    }
+
+    private func dropCall() {
+        agentTask?.cancel()
+        (agentTask, agentConfig) = (nil, nil)
+    }
+
+    /// The same question to the same tool.
+    private static func sameAgent(_ a: Store.Config, _ b: Store.Config) -> Bool {
+        a.agentDecides == b.agentDecides && a.agentTool == b.agentTool && a.agentPath == b.agentPath && a.agentRules == b.agentRules
+    }
+
+    /// Its alert comes, or could: too late to ask.
+    private func isSoon(_ event: NewEvent, now: Date) -> Bool {
+        let c = config()
+        let first = max((c.alertMinutesBefore + [c.headsUpMinutes ?? 0, event.hasLocation ? c.travelLeadMinutes : 0]).max() ?? 0, 5) + 5
+        return event.start <= now.addingTimeInterval(Double(first) * 60)
+    }
+
+    /// Moves everything one step on: pending → agent or question, question → screen. Called by every tick and scan.
+    func step(now: Date = Date()) {
+        guard config().askAboutNewEvents else { return }
+        if let asked = agentConfig, !Self.sameAgent(asked, config()) { dropCall() }  // off, or another tool or rules: that answer is void
+        // Too late to ask: it alerts, and is no longer new. A series may ask after this occurrence.
+        for event in pending.values.map(\.event) + items.filter({ $0.isAsk && !isShowing() }).map(\.event) where isSoon(event, now: now) {
+            if !event.isRepeating { log.markSeen(event, now: now) }
+            if !event.isRepeating || items.contains(where: { $0.id == event.id }) { pending[event.id] = nil }
+            items.removeAll { $0.id == event.id && $0.isAsk }
+        }
+        let open = pending.values.filter { !isSoon($0.event, now: now) }
+        if let newest = open.map(\.since).max(), let oldest = open.map(\.since).min(), agentTask == nil, !outdated,
+           now >= newest.addingTimeInterval(Self.settle) || now >= oldest.addingTimeInterval(Self.longestWait) {
+            let events = open.map(\.event).sorted { $0.start < $1.start }
+            if config().agentDecides { ask(agent: events, now: now) } else { ask(user: events) }
+        }
+        if isShowing() || (!items.isEmpty && agentTask == nil && free()) { present(items) }
+        scheduleRecheck(open: !open.isEmpty && !outdated)
+    }
+
+    /// The 30 s tick is slow for someone who types on and off: look again soon while something waits.
+    private func scheduleRecheck(open: Bool) {
+        guard recheck == nil, !isShowing(), !items.isEmpty || open else { return }
+        recheck = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            self?.recheck = nil
+            self?.step()
+        }
+    }
+
+    // MARK: - Deciding
+
+    private func ask(user events: [NewEvent], note: @escaping (NewEvent) -> String = { _ in "" }) {
+        for event in events {
+            guard let now = pending.removeValue(forKey: event.id)?.event else { continue }  // as it is now, not as it was sent
+            items.append(Item(event: now, kind: .ask(note: note(now))))
+        }
+    }
+
+    private func ask(agent events: [NewEvent], now: Date) {
+        let c = config(), name = c.agentTool.name
+        guard let path = findTool(c) else {
+            problem = .notFound
+            return ask(user: events)
+        }
+        guard log.takeCall(now: now) else { return ask(user: events) }  // Settings says why
+        agentConfig = c
+        agentTask = Task { [weak self, decide] in
+            let result: Result<AgentResult, Error>
+            do { result = .success(try await decide(events, c, path)) } catch { result = .failure(error) }
+            guard let self else { return }
+            switch result {  // paid extra use counts also when the call was stopped
+            case .success(let answer): if let until = answer.overPlanUntil { log.pausedUntil = until }
+            case .failure(let error): if case AgentProblem.overPlan(let until) = error { log.pausedUntil = until }
+            }
+            guard !Task.isCancelled else { return }
+            finish(events, result, name: name)
+        }
+    }
+
+    private func finish(_ events: [NewEvent], _ result: Result<AgentResult, Error>, name: String) {
+        let now = Date()
+        var log = log, decided = false  // one save and one tick for the batch
+        defer {  // last: telling Store runs a tick, and that comes back to `step`
+            dropCall()
+            self.log = log
+            if decided { onChoice(nil) }
+            step(now: now)
+        }
+        switch result {
+        case .success: problem = nil
+        case .failure(let error):
+            problem = error as? AgentProblem ?? .failed
+        }
+        // Turned off, other rules, another calendar: the answer is void, and the next step looks at the events as they are then.
+        if let asked = agentConfig, !config().askAboutNewEvents || !Self.sameAgent(asked, config()) || outdated { return }
+        guard case .success(let answer) = result else { return ask(user: events) { _ in "\(name) couldn't decide." } }
+        for event in events where pending[event.id]?.event == event {  // gone or changed meanwhile: the same
+            guard let its = answer.answers[event.id], let action = EventDecision.Action(rawValue: its.verdict.rawValue) else {
+                ask(user: [event]) { _ in "\(name) isn't sure." }
+                continue
+            }
+            guard !isSoon(event, now: now) else { continue }
+            pending[event.id] = nil
+            log.record(event, action: action, maker: .agent, reason: its.reason, told: false, now: now)
+            items.append(Item(event: event, kind: .told(action, reason: its.reason)))
+            decided = true
+        }
+    }
+
+    // MARK: - Answers
+
+    /// A click on Alert or Ignore, in the pop-up, the menu or Settings.
+    func choose(_ id: String, _ action: EventDecision.Action) {
+        let now = Date()
+        if let item = items.first(where: { $0.id == id }), item.isAsk || !log.decisions.contains(where: { $0.id == id }) {
+            log.record(item.event, action: action, maker: .user, reason: "", told: true, now: now)
+        } else {
+            log.setAction(id, action, now: now)
+        }
+        remove([id])
+        if let decision = log.decisions.first(where: { $0.id == id }) { onChoice(decision) }
+    }
+
+    /// Closed without an answer: a question alerts as always, a decision has been read.
+    func close(_ ids: [String]) {
+        let now = Date()
+        var log = log  // one save for all of them
+        for item in items where ids.contains(item.id) {
+            switch item.kind {
+            case .ask: log.record(item.event, action: .alert, maker: .nobody, reason: "", told: true, now: now)
+            case .told: if let i = log.decisions.firstIndex(where: { $0.id == item.id }) { log.decisions[i].told = true }
+            }
+        }
+        self.log = log
+        remove(ids)
+    }
+
+    private func remove(_ ids: [String]) {
+        items.removeAll { ids.contains($0.id) }
+        if isShowing() || items.isEmpty { present(items) }
+    }
+
+    /// For pictures and tests: a decision without a pop-up.
+    func keep(_ event: NewEvent, _ action: EventDecision.Action, _ maker: EventDecision.Maker, _ reason: String) {
+        log.record(event, action: action, maker: maker, reason: reason, told: true, now: Date())
+    }
+
+    /// The latest decisions, for Settings.
+    var recent: [EventDecision] { Array(log.decisions.prefix(Self.recentCount)) }
+
+    private static func event(_ d: EventDecision) -> NewEvent {
+        NewEvent(id: d.id, ids: d.ids, title: d.title, start: d.start, end: d.end, isAllDay: false, calendarId: "", calendarTitle: d.calendarTitle,
+                 isRepeating: d.isRepeating, guests: 0, hasVideoLink: false, hasLocation: false, availability: "unknown")
+    }
+
+    func saveAgain() { if unsaved { save() } }
+
+    private func save() {
+        do {
+            try JSONEncoder().encode(log).write(to: file, options: .atomic)
+            unsaved = false
+        } catch { unsaved = true }
+    }
+}

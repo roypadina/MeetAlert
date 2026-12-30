@@ -16,7 +16,7 @@ final class SettingsLookTests: XCTestCase {
 
     /// Every window of this test process draws as the front window of the front app: tinted switches, the accent on the default
     /// button. The methods are replaced, not the window's class, which would break the observers SwiftUI already has on it.
-    private static let drawAsFront: Void = {
+    static let drawAsFront: Void = {
         let yes: @convention(block) (NSWindow) -> Bool = { _ in true }
         let two: @convention(block) (NSWindow) -> CGFloat = { _ in 2 }
         for name in ["isKeyWindow", "isMainWindow", "_hasActiveAppearance", "_hasKeyAppearance", "_hasMainAppearance", "hasKeyAppearance", "hasMainAppearance"] {

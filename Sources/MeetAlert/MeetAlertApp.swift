@@ -80,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) { EventAgent.stop() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     /// Opening MeetAlert again (Finder, Raycast) shows Settings: the way in when the icon is hidden (MBX-8).
@@ -104,6 +106,26 @@ private struct MenuContent: View {
                 }
                 Button("Snooze 5 Minutes") { store.snooze(alert.meeting, alertKey: alert.key, minutes: 5) }
                 Button("Dismiss \(alert.meeting.title)") { store.ack(alert.key) }
+            }
+            Divider()
+        }
+        if !store.newEvents.items.isEmpty {  // that pop-up is mouse-only too, and this is also there while it waits for a quiet moment
+            Section("New Events") {
+                ForEach(store.newEvents.items.prefix(5)) { item in
+                    switch item.kind {
+                    case .ask:
+                        Menu {
+                            Button("Alert") { store.newEvents.choose(item.id, .alert) }
+                            Button("Ignore") { store.newEvents.choose(item.id, .ignore) }
+                        } label: { Text(verbatim: "\(item.event.title), \(NewEventPanel.when(item.event))") }
+                    case .told(let action, let reason):
+                        Menu {
+                            if !reason.isEmpty { Text(verbatim: reason) }
+                            Button(action == .alert ? "Ignore Instead" : "Alert Instead") { store.newEvents.choose(item.id, action == .alert ? .ignore : .alert) }
+                            Button("OK") { store.newEvents.close([item.id]) }
+                        } label: { Text(verbatim: "\(action == .alert ? "Will alert" : "Ignored"): \(item.event.title)") }
+                    }
+                }
             }
             Divider()
         }

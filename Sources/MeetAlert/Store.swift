@@ -32,6 +32,8 @@ final class Store {
         let seriesId: String?  // event identifier when the event recurs; nil for one-offs
         let calendarTitle: String
         let calendarColor: NSColor?  // Settings override, else the calendar's own macOS colour
+        var eventId = ""  // EventIdentity: the same when it is moved or renamed, and for every occurrence
+        var likeness = ""  // ScannedEvent.likeness: the same for a copy in another calendar
         var id: String { key }
     }
 
@@ -102,6 +104,11 @@ final class Store {
         var menuBarModeExternal: MenuBarMode = .full  // any external display connected (incl. clamshell)
         var alertStyles: [AlertState: AlertStyle] = [:]  // the user's choices; a missing state uses its default
         var groupAlwaysExpanded = false  // 2+ alerts in one block: rows open on a click (false) or are always open
+        var askAboutNewEvents = false  // a pop-up for every event that is new in the calendar: alert or ignore?
+        var agentDecides = false  // the user's own agent tool answers it instead, and the pop-up says what it decided
+        var agentTool: AgentTool = .claude
+        var agentPath = ""  // empty = look in the usual places
+        var agentRules = EventAgent.defaultRules
         // Secrets: Keychain only, deliberately not in CodingKeys (never written to config.json).
         var ntfyToken = ""  // optional Bearer token for a protected server
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
@@ -109,7 +116,8 @@ final class Store {
         private enum CodingKeys: String, CodingKey {
             case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, urgentMinutesBefore, travelLeadMinutes, headsUpMinutes,
                  agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
-                 menuBarModeBuiltIn, menuBarModeExternal, alertStyles, groupAlwaysExpanded
+                 menuBarModeBuiltIn, menuBarModeExternal, alertStyles, groupAlwaysExpanded,
+                 askAboutNewEvents, agentDecides, agentTool, agentPath, agentRules
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
         }
 
@@ -150,6 +158,15 @@ final class Store {
             // String-keyed on the wire (an enum-keyed dictionary encodes as an array). Unknown states or
             // styles, or a wrong type, are dropped (that state uses its default); never throw, it resets the config.
             groupAlwaysExpanded = (try? c.decodeIfPresent(Bool.self, forKey: .groupAlwaysExpanded)) ?? false
+            askAboutNewEvents = (try? c.decodeIfPresent(Bool.self, forKey: .askAboutNewEvents)) ?? false
+            agentDecides = (try? c.decodeIfPresent(Bool.self, forKey: .agentDecides)) ?? false
+            if c.contains(.agentTool) {
+                let tool = (try? c.decode(String.self, forKey: .agentTool)).flatMap(AgentTool.init(rawValue:))
+                if tool == nil { agentDecides = false }  // a typing mistake must not send events to the other company
+                agentTool = tool ?? .claude
+            }
+            agentPath = ((try? c.decodeIfPresent(String.self, forKey: .agentPath)) ?? nil) ?? ""
+            agentRules = ((try? c.decodeIfPresent(String.self, forKey: .agentRules)) ?? nil) ?? EventAgent.defaultRules
             let styles = (try? c.decodeIfPresent([String: String].self, forKey: .alertStyles)) ?? nil
             alertStyles = Dictionary(uniqueKeysWithValues: (styles ?? [:]).compactMap { key, value in
                 AlertState(rawValue: key).flatMap { state in AlertStyle(rawValue: value).map { (state, $0) } }
@@ -211,6 +228,11 @@ final class Store {
             try c.encode(menuBarModeExternal, forKey: .menuBarModeExternal)
             try c.encode(Dictionary(uniqueKeysWithValues: alertStyles.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: .alertStyles)
             try c.encode(groupAlwaysExpanded, forKey: .groupAlwaysExpanded)
+            try c.encode(askAboutNewEvents, forKey: .askAboutNewEvents)
+            try c.encode(agentDecides, forKey: .agentDecides)
+            try c.encode(agentTool, forKey: .agentTool)
+            try c.encode(agentPath, forKey: .agentPath)
+            try c.encode(agentRules, forKey: .agentRules)
         }
     }
 
@@ -275,7 +297,10 @@ final class Store {
     @ObservationIgnored var sampleWeek: [Meeting] = []
     @ObservationIgnored private lazy var ekStore = EKEventStore()  // never touched in test mode
     var config = Config() {  // Settings GUI + config.json both write here
-        didSet { saveConfig(keychain: oldValue.ntfyToken != config.ntfyToken || oldValue.ntfyFallbackURL != config.ntfyFallbackURL) }
+        didSet {
+            newEvents.configChanged(from: oldValue, to: config)
+            saveConfig(keychain: oldValue.ntfyToken != config.ntfyToken || oldValue.ntfyFallbackURL != config.ntfyFallbackURL)
+        }
     }
     private var secretsLoaded = false
     private var persisted = Persisted()
@@ -290,6 +315,14 @@ final class Store {
     // shortcut: in memory only — a quit between a meeting's end and the ask skips that one chance; persist if it matters.
     private(set) var supportPromptAfter: Date?  // an alerted meeting's end + 2 min: the next chance to ask for support
 
+    let newEvents: NewEvents
+    @ObservationIgnored private lazy var newEventPanel = NewEventPanel(newEvents)
+    @ObservationIgnored private var lastEventScan = Date.distantPast
+    @ObservationIgnored private var scannedConfig: Config?  // the settings of the last scan
+    @ObservationIgnored private var calendarChanges = 0
+    @ObservationIgnored private var scanningEvents = false
+    @ObservationIgnored private var calendarChange: Task<Void, Never>?
+
     private let storageDirectory: URL
 
     // Inject initial alert state and storage so lifecycle tests need no calendar access, phone
@@ -297,8 +330,12 @@ final class Store {
     init(configDir: URL? = nil, persisted: Persisted = Persisted(),
          escalationTasks: [String: Task<Void, Never>] = [:]) {
         storageDirectory = configDir ?? Self.configDir
+        newEvents = NewEvents(directory: storageDirectory)
         self.persisted = persisted
         self.escalationTasks = escalationTasks
+        newEvents.config = { [weak self] in self?.config ?? Config() }
+        newEvents.free = { [weak self] in self?.deskIsFree(now: Date()) ?? false }
+        newEvents.onChoice = { [weak self] in self?.chose($0) }
     }
 
     /// Earliest snooze-until date across every offset of a meeting occurrence — for the menu's
@@ -312,6 +349,8 @@ final class Store {
 
     func start() {
         loadConfigAndState()
+        newEvents.present = { [weak self] in self?.newEventPanel.show($0) }
+        newEvents.isShowing = { [weak self] in self?.newEventPanel.isShowing ?? false }
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -323,7 +362,10 @@ final class Store {
         }
         Task { await requestAccessAndTick() }
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+            Task { @MainActor in
+                self?.calendarChanged()  // first: nothing is decided on what the calendar said before
+                self?.tick()
+            }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.tick() }  // display plugged/unplugged → maybe another menu-bar mode
@@ -393,7 +435,98 @@ final class Store {
         for m in list { processAlerts(m, now: now) }
         sendMorningAgenda()
         maybeShowSupportPrompt(visible, now: now)
+        lookForNewEvents(now: now)
         UsageData.sendIfDue(installDate: persisted.installDate, settings: usageSettings())
+    }
+
+    // MARK: - New events
+
+    /// A sync changes the calendar many times in a row: look once it rests.
+    private func calendarChanged() {
+        guard config.askAboutNewEvents else { return }
+        calendarChanges += 1
+        newEvents.calendarChanged()
+        scheduleEventScan()
+    }
+
+    private func scheduleEventScan() {
+        calendarChange?.cancel()
+        calendarChange = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self else { return }
+            lastEventScan = .distantPast
+            lookForNewEvents(now: Date())
+        }
+    }
+
+    /// Reads a year of the calendar off the main thread: after a change, when the setting or the calendars change, else every 10 minutes.
+    private func lookForNewEvents(now: Date) {
+        newEvents.saveAgain()
+        guard config.askAboutNewEvents, config.calendarIds?.isEmpty != true else {  // off, or no calendar chosen: all is known when it comes back
+            if scannedConfig != nil || newEvents.log.horizon != nil {
+                (scannedConfig, lastEventScan) = (nil, .distantPast)
+                newEvents.turnedOff()
+            }
+            return
+        }
+        let changed = scannedConfig.map { !NewEvents.sameCalendar($0, config) } ?? true
+        newEvents.step(now: now)
+        guard !testMode, accessResolved, !calendarAccessDenied, !scanningEvents, changed || now.timeIntervalSince(lastEventScan) > 600 else { return }
+        lastEventScan = now
+        scannedConfig = config
+        guard let calendars = watchedCalendars() else { return newEvents.calendarChanged() }  // nothing may be decided on what is gone
+        scanningEvents = true
+        let horizon = now.addingTimeInterval(365 * 86400), cfg = config, ignoredKeys = persisted.ignoredKeys, ignoredSeries = persisted.ignoredSeriesIds
+        let predicate = ekStore.predicateForEvents(withStart: now.addingTimeInterval(-30 * 86400), end: horizon, calendars: calendars)
+        let ids = Set(calendars.map(\.calendarIdentifier)), changes = calendarChanges
+        Task.detached { [ekStore] in
+            let events = ekStore.events(matching: predicate).filter { $0.status != .canceled }.map { event in
+                var scanned = Self.scanned(event)
+                scanned.isFiltered = !Self.passesFilters(event, cfg) || ignoredKeys.contains(Self.key(event))
+                    || (event.hasRecurrenceRules && ignoredSeries.contains(event.eventIdentifier ?? ""))
+                return scanned.hashed()
+            }
+            await MainActor.run {
+                self.scanningEvents = false
+                guard self.config.askAboutNewEvents, changes == self.calendarChanges, NewEvents.sameCalendar(cfg, self.config) else {
+                    return self.scheduleEventScan()  // read before the last change: look again
+                }
+                self.newEvents.scanned(events, calendars: ids, horizon: horizon, now: Date())
+            }
+        }
+    }
+
+    nonisolated private static func scanned(_ event: EKEvent) -> ScannedEvent {
+        ScannedEvent(externalId: event.calendarItemExternalIdentifier, localId: event.eventIdentifier, title: event.title ?? "(untitled)",
+                     start: event.startDate, end: event.endDate ?? event.startDate.addingTimeInterval(3600), isAllDay: event.isAllDay,
+                     calendarId: event.calendar?.calendarIdentifier ?? "", calendarTitle: event.calendar?.title ?? "",
+                     isRepeating: event.hasRecurrenceRules || event.isDetached, guests: event.attendees?.filter { !$0.isCurrentUser }.count ?? 0,
+                     hasVideoLink: extractJoinURL(event) != nil, hasLocation: hasPhysicalLocation(event.location), availability: availability(event.availability))
+    }
+
+    nonisolated private static func availability(_ value: EKEventAvailability) -> String {
+        switch value {
+        case .busy: "busy"
+        case .free: "free"
+        case .tentative: "tentative"
+        case .unavailable: "outOfOffice"
+        default: "unknown"
+        }
+    }
+
+    /// Someone is settled at the desk (see SupportPanel.settled) and nothing of ours is on screen or still to come.
+    private func deskIsFree(now: Date) -> Bool {
+        showingAlerts.isEmpty && escalationTasks.isEmpty && !WelcomeWindow.isShowing && !GuideWindow.isShowing && !supportPromptShowing && !feedbackCardShowing
+            && !isAway() && now.timeIntervalSince(lastWake) > 60 && SupportPanel.settled()
+    }
+
+    /// New events got their answer. Only the user's own Ignore closes an alert that is already up: the event's, or that of a copy that still is one.
+    private func chose(_ decision: EventDecision?) {
+        if let d = decision, d.action == .ignore {
+            let alerting = showingAlerts.map(\.meeting)
+            for m in alerting where m.eventId == d.id || (d.ids.contains(m.eventId) && Self.isAlike(m, d.id, in: alerting + upcomingList)) { stopAlerts(for: m.key) }
+        }
+        tick()
     }
 
     /// Settings snapshot for the daily usage report: booleans, enums and buckets only. Never the ntfy
@@ -447,7 +580,7 @@ final class Store {
         // Not now: an alert on screen or still coming (snooze, phone escalation), setup, nobody at the desk,
         // just woken, or not settled (typing, menu, mouse held, a call) — keep the chance and retry next tick.
         guard showingAlerts.isEmpty, escalationTasks.isEmpty, !persisted.snoozedUntil.values.contains(where: { $0 > now }),
-              !WelcomeWindow.isShowing, !GuideWindow.isShowing, !GuideLauncher.quietForSupport(now: now), !supportPromptShowing, !isAway(),
+              !WelcomeWindow.isShowing, !GuideWindow.isShowing, !GuideLauncher.quietForSupport(now: now), !supportPromptShowing, !newEvents.isShowing(), !isAway(),
               now.timeIntervalSince(lastWake) > 5 * 60, SupportPanel.settled() else { return }
         supportPromptAfter = nil  // one try per meeting end
         // In a meeting, or the next one's alerts start within the card's 5-min life: skip; the next alerted meeting's end tries again.
@@ -688,7 +821,13 @@ final class Store {
         list.filter { m in
             !persisted.ignoredKeys.contains(m.key)
                 && (m.seriesId.map { !persisted.ignoredSeriesIds.contains($0) } ?? true)
+                && !newEvents.ignores(m.eventId) { Self.isAlike(m, $0, in: list) }
         }
+    }
+
+    /// The event with this id is there and tells the same as `m` (ScannedEvent.likeness).
+    private static func isAlike(_ m: Meeting, _ id: String, in list: [Meeting]) -> Bool {
+        list.contains { $0.eventId == id && $0.likeness == m.likeness }
     }
 
     /// Every event calendar across every account/source. Used by Settings' calendar toggle (so
@@ -698,6 +837,26 @@ final class Store {
         guard !calendarAccessDenied else { return [] }
         guard !testMode else { return sampleCalendars.flatMap { $0.calendars.map(\.id) } }
         return ekStore.calendars(for: .event).map(\.calendarIdentifier)
+    }
+
+    /// The calendars whose new events count, all of them spelled out. nil: none, also when none of the chosen ones is there: alerts then fall
+    /// back to all calendars (fetchMeetings), but nobody chose to have those asked about or sent.
+    private func watchedCalendars() -> [EKCalendar]? {
+        let all = ekStore.calendars(for: .event)
+        guard let ids = config.calendarIds else { return all.isEmpty ? nil : all }
+        let chosen = all.filter { ids.contains($0.calendarIdentifier) }
+        return chosen.isEmpty ? nil : chosen
+    }
+
+    nonisolated private static func key(_ event: EKEvent) -> String {
+        "\(event.eventIdentifier ?? event.title ?? "untitled")|\(Int(event.startDate.timeIntervalSince1970))"
+    }
+
+    /// The filters of Settings › Ignore, and meetings the user declined.
+    nonisolated private static func passesFilters(_ event: EKEvent, _ config: Config) -> Bool {
+        !(config.ignoreAllDay && event.isAllDay)
+            && !config.ignoreKeywords.contains { (event.title ?? "").localizedCaseInsensitiveContains($0) }
+            && !(event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } == true)
     }
 
     /// Shared EventKit fetch + filter chain, used by both the fire-loop scan and the morning agenda.
@@ -728,43 +887,38 @@ final class Store {
         let predicate = ekStore.predicateForEvents(withStart: start, end: end, calendars: calendars)
         return ekStore.events(matching: predicate)
             .filter { $0.status != .canceled }
-            .filter { !(config.ignoreAllDay && $0.isAllDay) }
-            .filter { event in
-                !config.ignoreKeywords.contains { (event.title ?? "").localizedCaseInsensitiveContains($0) }
-            }
-            .filter { event in
-                !(event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } == true)
-            }
+            .filter { Self.passesFilters($0, config) }
             .map { event in
-                let epoch = Int(event.startDate.timeIntervalSince1970)
-                return Meeting(key: "\(event.eventIdentifier ?? event.title ?? "untitled")|\(epoch)",
+                let scanned = Self.scanned(event)
+                return Meeting(key: Self.key(event),
                                title: event.title ?? "(untitled)",
                                start: event.startDate,
-                               end: event.endDate ?? event.startDate.addingTimeInterval(3600),
+                               end: scanned.end,
                                hasPhysicalLocation: Self.hasPhysicalLocation(event.location),
                                joinURL: Self.extractJoinURL(event),
                                seriesId: event.hasRecurrenceRules ? event.eventIdentifier : nil,
                                calendarTitle: event.calendar?.title ?? "",
-                               calendarColor: self.colorFor(event.calendar))
+                               calendarColor: self.colorFor(event.calendar),
+                               eventId: scanned.id, likeness: scanned.likeness)
             }
     }
 
     /// Google Calendar can put a plain-text Meet placeholder in location and the join link in
     /// notes. Match the whole label, not a substring: hybrid meetings may still name a real venue.
-    static func hasPhysicalLocation(_ location: String?) -> Bool {
+    nonisolated static func hasPhysicalLocation(_ location: String?) -> Bool {
         let normalized = (location ?? "").split(whereSeparator: \.isWhitespace)
             .joined(separator: " ").lowercased()
         guard !normalized.isEmpty, !normalized.contains("://") else { return false }
         return normalized != "google meet" && normalized != "google meet (instructions in description)"
     }
 
-    private static let joinURLPattern = try! NSRegularExpression(pattern: #"https?://[^\s<>"]+"#)
-    private static let joinURLHosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com",
+    nonisolated private static let joinURLPattern = try! NSRegularExpression(pattern: #"https?://[^\s<>"]+"#)
+    nonisolated private static let joinURLHosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com",
                                        "gotomeeting.com", "meet.jit.si", "chime.aws", "bluejeans.com", "ringcentral.com"]
 
     /// Scans event.url + location + notes (in that order) for the first URL whose host is a known
     /// video-call provider.
-    private static func extractJoinURL(_ event: EKEvent) -> URL? {
+    nonisolated private static func extractJoinURL(_ event: EKEvent) -> URL? {
         let text = [event.url?.absoluteString, event.location, event.notes].compactMap { $0 }.joined(separator: "\n")
         let matches = joinURLPattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
         for match in matches {
@@ -961,6 +1115,7 @@ final class Store {
     /// token == nil means "re-show a snoozed panel" (no ntfy, no escalation).
     private func showPanel(_ m: Meeting, alertKey: String, token: String?) {
         guard preparePanel(m, alertKey: alertKey, resumingSnooze: token == nil) else { return }
+        if newEvents.isShowing() { newEventPanel.hide() }  // no answer: it shows again later
         if let presentPanelForTesting { return presentPanelForTesting(alertKey) }
         AlertPanel.block.always = config.groupAlwaysExpanded
         AlertPanel.show(m, alertKey: alertKey, styles: config.alertStyles,
@@ -1072,6 +1227,7 @@ final class Store {
         persisted.ignoredKeys.insert(m.key)
         persisted.ignoredTitles[m.key] = "\(m.title) — \(m.start.formatted(date: .abbreviated, time: .shortened))"
         saveState()
+        calendarChanged()
         tick()
     }
 
@@ -1087,16 +1243,22 @@ final class Store {
         persisted.ignoredSeriesIds.insert(seriesId)
         persisted.ignoredTitles[seriesId] = "\(m.title) — every occurrence"
         saveState()
+        calendarChanged()
         tick()
     }
 
     /// Returns a closure that puts the entry back exactly as it was (Settings' Undo).
     @discardableResult
     func unignore(_ id: String) -> () -> Void {
+        if newEvents.ignores(id) {
+            newEvents.choose(id, .alert)
+            return { [weak self] in self?.newEvents.choose(id, .ignore) }
+        }
         let wasKey = persisted.ignoredKeys.remove(id) != nil
         let wasSeries = persisted.ignoredSeriesIds.remove(id) != nil
         let label = persisted.ignoredTitles.removeValue(forKey: id)
         saveState()
+        calendarChanged()
         tick()
         return { [weak self] in
             guard let self else { return }
@@ -1104,6 +1266,7 @@ final class Store {
             if wasSeries { persisted.ignoredSeriesIds.insert(id) }
             if let label { persisted.ignoredTitles[id] = label }
             saveState()
+            calendarChanged()
             tick()
         }
     }
@@ -1111,9 +1274,11 @@ final class Store {
     /// Everything currently ignored, labeled for the Settings list (raw id as fallback for
     /// entries that predate the label map).
     func ignoredEntries() -> [(id: String, label: String)] {
-        persisted.ignoredSeriesIds.union(persisted.ignoredKeys)
+        let entries = persisted.ignoredSeriesIds.union(persisted.ignoredKeys)
             .map { ($0, persisted.ignoredTitles[$0] ?? $0) }
-            .sorted { $0.1 < $1.1 }
+        let decided = newEvents.log.decisions.filter { $0.action == .ignore }
+            .map { ($0.id, "\($0.title) — \($0.isRepeating ? "every occurrence" : $0.start.formatted(date: .abbreviated, time: .shortened))") }
+        return (entries + decided).sorted { $0.1 < $1.1 }
     }
 
     /// Next 7 days of not-yet-ignored meetings, for the Settings pre-ignore picker.

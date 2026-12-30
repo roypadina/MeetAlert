@@ -1,4 +1,5 @@
 import AppKit
+import PadinaDesignSystem
 import SwiftUI
 
 /// The app's side of the guide kit (GuideState.swift + GuideWindow.swift are vendored and identical everywhere): the
@@ -51,6 +52,10 @@ enum GuideApp {
                   title: "Pick your calendars and ignores",
                   text: "Settings › Calendars picks which calendars can alert you. Settings › Ignore skips all-day events and titles with your keywords, and lists the meetings and series you ignored.",
                   picture: "Calendars with Work, Personal and Team events on and Birthdays off, plus ignore keywords.", art: .calendars),
+        GuidePage(tour: "new-events", introduced: "NEXT",
+                  title: "Decide when a new event arrives",
+                  text: "Settings › Ignore › Ask about new events shows a small pop-up for each event that is new in your calendar: Alert or Ignore. No answer means it alerts. Your own Claude or Codex can decide for you, by rules you write.",
+                  picture: "A pop-up asks about the new event Design review, with Alert and Ignore; another says that Focus time is ignored and why, with Alert Instead.", art: .newEvents),
     ]
 
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
@@ -85,6 +90,11 @@ enum GuideApp {
                   text: "The countdown is bigger and has its own colour: teal, amber in the last minute, red once the meeting starts or goes unanswered. Long titles take two lines, and the small Island has Join without opening it.",
                   picture: "The same alert as an Island, a Capsule and a Hairline, side by side.", art: .styles,
                   guide: "alerts"),
+        GuidePage(news: "new-events", introduced: "NEXT",
+                  title: "Alert or ignore? Asked once",
+                  text: "Turn on Settings › Ignore › Ask about new events and a small pop-up asks about each new event. Or let your own Claude or Codex decide by your rules: it tells you what it chose, and one click turns it around.",
+                  picture: "A pop-up asks about the new event Design review, with Alert and Ignore; another says that Focus time is ignored and why, with Alert Instead.",
+                  art: .newEvents, guide: "new-events"),
         GuidePage(news: "fixes", introduced: "1.20.0", updated: "1.22.2", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
                   text: "A report or a request you typed but did not send is back when you open its window again, also after a quit, an update or a crash.",
@@ -94,7 +104,7 @@ enum GuideApp {
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case alert, ladder, phone, menuBar, calendars, styles, ladderSettings, group }
+enum GuideArt: CaseIterable { case alert, ladder, phone, menuBar, calendars, styles, ladderSettings, group, newEvents }
 
 /// One page's picture: the app's own views with made-up, fixed data (stable renders), inert, fits 512 × 250.
 struct GuidePicture: View {
@@ -112,6 +122,7 @@ struct GuidePicture: View {
             case .styles: styles
             case .ladderSettings: ladderSettings
             case .group: Self.group(scale: 0.8)
+            case .newEvents: newEvents
             }
         }
         .allowsHitTesting(false)
@@ -163,6 +174,22 @@ struct GuidePicture: View {
             .frame(width: size.width, height: size.height, alignment: .top)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
+    }
+
+    /// The two pop-ups about new events: the question, and what an agent decided.
+    private var newEvents: some View {
+        let events = NewEvents(directory: URL(fileURLWithPath: "/dev/null"))
+        func card(_ title: String, day: Int, _ kind: NewEvents.Item.Kind, height: CGFloat) -> some View {
+            let start = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: day, hour: 10))!
+            let event = NewEvent(id: title, ids: [title], title: title, start: start, end: start.addingTimeInterval(1800), isAllDay: false, calendarId: "", calendarTitle: "Work",
+                                 isRepeating: false, guests: 0, hasVideoLink: false, hasLocation: false, availability: "busy")
+            return NewEventPanel.view([NewEvents.Item(event: event, kind: kind)], events, block: PDNoticeBlock(compact: true))
+                .scaleEffect(0.85, anchor: .top).frame(width: 468 * 0.85, height: height * 0.85, alignment: .top)
+        }
+        return VStack(spacing: 10) {
+            card("Design review", day: 12, .ask(note: ""), height: 116)
+            card("Focus time", day: 13, .told(.ignore, reason: "Nobody else is in it."), height: 150)
+        }
     }
 
     private var ladder: some View {

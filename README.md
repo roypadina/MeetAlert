@@ -46,6 +46,7 @@ brew install --cask roypadina/tap/meetalert
 - [How it works](#how-it-works)
 - [Configuration](#configuration)
 - [Filtering / ignoring events](#filtering--ignoring-events)
+- [New events](#new-events)
 - [Joining a meeting](#joining-a-meeting)
 - [Morning agenda](#morning-agenda)
 - [Testing](#testing)
@@ -70,8 +71,9 @@ brew install --cask roypadina/tap/meetalert
 - Reads **every calendar macOS syncs** — Google, iCloud, Exchange, CalDAV — with zero API setup, and skips meetings you've declined. See [below](#google-calendar-and-any-other-calendar).
 - **Travel-lead alerts** for meetings with a physical address — one extra early alert to account for getting there. It sends one high-priority push and never rings: no urgent, no escalation, as long as a later alert follows it. Plain "Google Meet" and "Google Meet (instructions in description)" location labels don't trigger travel alerts; physical locations still do, even when the event also has a video-call link.
 - Per-calendar checklist, all-day filtering, and keyword-based ignore list.
+- **Asks about new events** (off by default) — when an event is new in your calendar, a small pop-up asks: Alert or Ignore. Or your own Claude or Codex decides by rules you write, and the pop-up tells you what it chose. See [New events](#new-events).
 - Menu-bar countdown to your next meeting (or time left in the one you're in), with the icon itself carrying the state — plain calendar when nothing's close, a clock inside 2 hours, a badged clock inside 3 minutes, a filled clock while a meeting runs, a warning triangle if something needs attention. Short on space? **Settings → Menu Bar** trims the text to the time only, or to a minimal countdown (`12m`, `1h`) — with one choice for the built-in display alone and another for when an external display is connected. Opens at login if you choose, and re-scans immediately on wake. A **Current Alert** section in the menu has Join / Snooze / Dismiss, VoiceOver announces each alert, and `meetalert://settings|snooze|dismiss` is there for Shortcuts and Raycast.
-- Signed with my own certificate, not notarized by Apple. Network calls: the ntfy push you configure, the update check, one anonymous usage report a day (you can turn it off; see [Privacy](#privacy)), and a bug report or feature request when you send one. MeetAlert asks once (on its second launch) whether to check for updates automatically; with your yes it checks once a day by downloading the release feed from GitHub, which sends nothing about you.
+- Signed with my own certificate, not notarized by Apple. Network calls: the ntfy push you configure, the update check, one anonymous usage report a day (you can turn it off; see [Privacy](#privacy)), and a bug report or feature request when you send one. If you let an agent decide about new events, that tool talks to its own company (see [Privacy](#privacy)). MeetAlert asks once (on its second launch) whether to check for updates automatically; with your yes it checks once a day by downloading the release feed from GitHub, which sends nothing about you.
 
 ## Install
 
@@ -286,6 +288,11 @@ raw file editing.
 | `calendarColors` | `{}` | Per-calendar colour override for the popup's calendar dot, as `calendarIdentifier` → `"#RRGGBB"`. Anything missing (or an unparseable value) falls back to that calendar's own macOS colour. Set it from Settings → Calendars rather than by hand. |
 | `alertStyles` | `{}` | Alert style per moment: keys `upcoming`, `started`, `unanswered`; values `island`, `capsule`, `hairline` — e.g. `{"upcoming": "hairline"}`. A missing or unknown entry uses the default ladder (Island → Capsule → Hairline). Set it from Settings → Alert Style. |
 | `groupAlwaysExpanded` | `false` | Two or more alerts at once show as one group. `false` = a row opens when you click it, `true` = every row is open. Started and unanswered meetings are always open. Set it from Settings → Alert Style → Alerts in a group. |
+| `askAboutNewEvents` | `false` | Ask Alert or Ignore for every event that is new in the calendar. See [New events](#new-events). |
+| `agentDecides` | `false` | Let your own agent tool answer that instead. Needs `askAboutNewEvents`. |
+| `agentTool` | `"claude"` | `"claude"` or `"codex"`. |
+| `agentPath` | `""` | Where that command is. Empty = the usual places (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and a few more). |
+| `agentRules` | a short default | Your rules for the agent, in your own words. |
 | `menuBarModeBuiltIn` | `"full"` | Menu bar text when only the built-in display is active: `"full"` = time and title (`in 12m · Standup`), `"timeOnly"` = `in 12m`, `"minimal"` = icon plus `12m` / `1h` (whole hours from 60 minutes). Warnings always show their text. |
 | `menuBarModeExternal` | `"full"` | Same choices, used whenever any external display is connected (including mirroring and clamshell; a Mac without a built-in display always uses this one). macOS draws one item on every display, so it applies to the built-in screen too while a monitor is plugged in. |
 | `calendarIds` | `null` | `null` = every calendar. `[]` (untick every calendar in Settings) = watch **nothing**, on purpose — menu bar shows "no calendars selected". A non-empty list that matches zero live calendars (e.g. an account was re-added and identifiers rotated) is treated as **stale**, not deliberate: MeetAlert falls back to every calendar and shows a ⚠︎ warning instead of going silently dead. |
@@ -312,6 +319,27 @@ exact key format if you ever need to hand-edit it (e.g. to un-ignore something).
   ignored with one-click un-ignore. Ignored meetings are excluded everywhere — alerts, menu bar,
   and the morning agenda.
 - **Declined invites** — always skipped, no config needed.
+
+## New events
+
+Off by default. **Settings → Ignore → Ask about new events** shows a small pop-up when an event is new in your calendar,
+with **Alert** and **Ignore**.
+
+- **No answer means it alerts as usual.** The pop-up never takes the keyboard, waits while you type, are on a call or have
+  an alert open, and is also in the menu under **New Events**.
+- **Only new events.** Moved, renamed or re-synced events never ask, and neither does anything that was there when you
+  turned it on or added a calendar. A repeating meeting asks once, for the whole series. An event your filters skip never
+  asks, and one that starts within minutes just alerts.
+- **Many at once** come as one group.
+
+**Let an agent decide** uses the `claude` (Haiku) or `codex` command line tool that you already have, on your own plan. You
+write the rules in your own words, and the pop-up tells you what it decided and why; one click turns it around, there or
+later under **Recent Decisions**.
+
+- It runs without tools, plug-ins, project files or a saved session, at most 20 times a day, several new events in one call.
+- If it isn't sure, fails, isn't signed in or takes longer than a minute, you are asked. A failure never ignores an event.
+- MeetAlert checks first that the tool is signed in with a plan. With an API key it makes no call and asks you instead. A call that counts as paid extra use pauses the agent until your plan's limit resets.
+- If MeetAlert doesn't find the command, enter its location in Settings. What is sent: see [Privacy](#privacy).
 
 ## Joining a meeting
 
@@ -397,6 +425,8 @@ Tipped on [Ko-fi](https://ko-fi.com/roypadina)? Add your Ko-fi name to the reque
 The complete list of fields is one function: `UsageData.report` in [UsageData.swift](Sources/MeetAlert/UsageData.swift). The report goes through a small relay I run on Cloudflare, which stores it (without your IP address) and forwards it to [TelemetryDeck](https://telemetrydeck.com) (EU-hosted, built for privacy). Neither stores your IP address. The first report waits at least 24 hours after you install or update to a version that has the switch.
 
 **Turn it off:** The Welcome window, Settings → Alerts → Usage Data, or `defaults write com.roy.meetalert usageDataEnabled -bool false`. Off deletes the random ID and any counts not yet sent, and nothing more is sent.
+
+**An agent for new events (off by default).** If you turn on Settings → Ignore → Let an agent decide, MeetAlert runs the `claude` or `codex` command that is already on your Mac, signed in with your own plan. That tool sends the following to its company (Anthropic for Claude, OpenAI for Codex) for each new event: the title, start and length, whether it is all day or repeats, the calendar's name, the number of guests, whether it has a video link or a location (yes or no), and whether you are busy, free, tentative or out of office. Your rules go with it (up to 2,000 characters). The event's notes, guests, address and links are never sent, unless its title itself says them. Events your filters already skip aren't sent either. What was decided stays on this Mac, in `~/.config/meetalert/new-events.json`. The usage report holds nothing about it.
 
 **Bug reports and feature requests** you send from the app go through the same relay and become public GitHub issues. They hold what you type, the app and Mac details shown under the checkbox (app and macOS version, Apple Silicon or Intel, calendar access, phone push on/off; ticked by default, untick to leave them out) and, only if you tick it, the recent app log with your ntfy topic hidden. Source builds (without the release relay) open GitHub in your browser instead and send nothing.
 

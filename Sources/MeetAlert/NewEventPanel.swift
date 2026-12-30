@@ -1,0 +1,128 @@
+import AppKit
+import PadinaDesignSystem
+import SwiftUI
+
+/// The small pop-up about new events, top right under the menu bar: one card, or one group for several. It never takes the keyboard;
+/// everything in it is also in the menu (New Events) and in Settings › Ignore.
+@MainActor
+final class NewEventPanel {
+    private let events: NewEvents
+    private var panel: NSPanel?
+    private var timer: Timer?
+    private var shown: Set<String> = []
+    private var left = 0  // seconds on screen that remain; stands still under the pointer and while nobody is there
+    private var overCard = false, overMenu = false
+    private let floats = PDFloatPanels(theme: Theme.look)
+    private let block = PDNoticeBlock(compact: true)
+
+    init(_ events: NewEvents) { self.events = events }
+
+    var isShowing: Bool { panel != nil }
+
+    func show(_ items: [NewEvents.Item]) {
+        guard !items.isEmpty else { return hide() }
+        let host: PDFirstMouseHostingView<AnyView>
+        if let panel { host = panel.contentView as! PDFirstMouseHostingView<AnyView> } else {
+            let mouse = NSEvent.mouseLocation
+            guard let screen = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame else { return }
+            let most = PDNoticeStyle.group.windowSize, size = CGSize(width: most.width, height: min(most.height, screen.height - 24))
+            let p = NSPanel(contentRect: NSRect(x: screen.maxX - size.width + 12, y: screen.maxY - size.height - 12, width: size.width, height: size.height),
+                            styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+            p.isReleasedWhenClosed = false
+            p.level = .floating  // under a meeting alert
+            p.hidesOnDeactivate = false
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            p.backgroundColor = .clear
+            p.isOpaque = false
+            p.hasShadow = false  // the card draws its own
+            host = PDFirstMouseHostingView(rootView: AnyView(EmptyView()))
+            host.sizingOptions = []  // the window keeps its size, the card opens inside it
+            p.contentView = host
+            block.room = size.height - PDNoticeStyle.group.inset
+            panel = p
+            p.orderFrontRegardless()
+            floats.attach(p) { [weak self] in self?.overMenu = $0 }
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            // VoiceOver doesn't notice a window that is never key.
+            AccessibilityNotification.Announcement(items.count == 1 ? Self.notice(items[0], events).spoken : "\(items.count) new events. They are in the MeetAlert menu.").post()
+        }
+        left = Self.seconds(left: left, items, shown: shown)
+        shown = Set(items.map(\.id))
+        host.rootView = AnyView(Self.view(items, events, block: block, hover: { [weak self] in self?.overCard = $0 }).environment(\.pdFloats, floats.floats))
+    }
+
+    /// Takes it off the screen without an answer: a meeting alert comes, or a call. It shows again later.
+    func hide() {
+        timer?.invalidate()
+        timer = nil
+        (left, overCard, overMenu, shown) = (0, false, false, [])
+        guard let p = panel else { return }
+        panel = nil
+        floats.detach(p)
+        p.contentView = nil  // a hidden panel keeps rendering otherwise
+        p.close()
+    }
+
+    /// Time to read what is new in it. Drawn again without anything new, as every tick does, its time runs on.
+    static func seconds(left: Int, _ items: [NewEvents.Item], shown: Set<String>) -> Int {
+        items.allSatisfy { shown.contains($0.id) } ? left : max(left, items.contains(where: \.isAsk) ? 60 : 12 + 3 * (items.count - 1))
+    }
+
+    private func tick() {
+        if SupportPanel.micInUse() { return hide() }
+        guard !overCard, !overMenu, SupportPanel.idleSeconds() < 60 else { return }
+        left -= 1
+        if left <= 0 { events.close(events.items.map(\.id)) }
+    }
+
+    // MARK: - What it says
+
+    static func view(_ items: [NewEvents.Item], _ events: NewEvents, block: PDNoticeBlock, hover: @escaping (Bool) -> Void = { _ in }) -> some View {
+        let rows = items.map { notice($0, events, inGroup: items.count > 1) }
+        let view: PDNoticeView
+        if items.count == 1 {
+            view = PDNoticeView(rows[0], style: .hairline, compact: true, onDismiss: { events.close([items[0].id]) }, onHover: hover)
+        } else {
+            let asks = items.contains(where: \.isAsk)
+            var all = PDNotice("\(items.count) new events", role: .news, symbol: "calendar.badge.plus")
+            all.rows = rows
+            all.close = PDNoticeAction("Close All", tip: asks ? "Close; what you didn't answer alerts as usual" : "Close; the decisions stay")
+            view = PDNoticeView(all, style: .group, compact: true, block: block, onDismiss: {}, onHover: hover)
+        }
+        return view.environment(\.pdTheme, Theme.look)
+    }
+
+    static func notice(_ item: NewEvents.Item, _ events: NewEvents, inGroup: Bool = false) -> PDNotice {
+        let event = item.event, series = event.isRepeating
+        func button(_ title: String, _ action: EventDecision.Action, prominent: Bool = false, short: String? = nil) -> PDNoticeAction {
+            // A row of a group draws a second button that has a symbol as the symbol alone, so there the words come without one.
+            PDNoticeAction(title, symbol: inGroup && short == nil ? nil : action == .alert ? "bell" : "bell.slash", prominent: prominent,
+                           tip: (action == .alert ? "MeetAlert alerts you before it" : "MeetAlert stays silent for it") + (series ? ", every time it repeats" : ""),
+                           short: short) { events.choose(item.id, action) }
+        }
+        var n: PDNotice
+        switch item.kind {
+        case .ask(let note):
+            n = PDNotice("New event", role: .turn, symbol: "calendar.badge.plus")
+            n.quote = note.isEmpty ? nil : note
+            n.primary = button("Alert", .alert, prominent: true)
+            n.actions = [button("Ignore", .ignore)]
+            n.urgent = true  // both answers show in a group without a click
+        case .told(let action, let reason):
+            n = PDNotice(action == .alert ? "Will alert" : "Ignored", role: action == .alert ? .ready : .waiting, symbol: action == .alert ? "bell" : "bell.slash")
+            if inGroup { n.who = reason } else { n.quote = reason.isEmpty ? nil : reason }
+            n.primary = action == .alert ? button("Ignore Instead", .ignore, short: "Ignore") : button("Alert Instead", .alert, short: "Alert")
+        }
+        n.id = item.id
+        n.headline = event.title
+        n.title = inGroup ? event.title : nil
+        n.place = "\(when(event)) · \(event.calendarTitle)"
+        n.close = PDNoticeAction("Close", tip: item.isAsk ? "Close; it alerts as usual" : "Close; the decision stays") { events.close([item.id]) }
+        return n
+    }
+
+    static func when(_ e: NewEvent) -> String {
+        let day = e.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return (e.isAllDay ? "\(day), all day" : "\(day), \(e.start.formatted(date: .omitted, time: .shortened))") + (e.isRepeating ? ", repeats" : "")
+    }
+}

@@ -212,6 +212,8 @@ struct IgnoreTab: View {
                 PDField("Ignore keywords", text: keywordsBinding, prompt: "focus time, lunch")
             }
 
+            NewEventSettings(store: store)
+
             PDGroup("Upcoming — Next 7 Days", caption: "Pre-ignore a specific meeting before it ever alerts. Recurring meetings can be ignored once or as a whole series.") {
                 if upcoming.isEmpty {
                     PDNothing("Nothing in the next 7 days")
@@ -270,6 +272,106 @@ struct IgnoreTab: View {
                     .filter { !$0.isEmpty }
             }
         )
+    }
+}
+
+/// New events: ask, or let an agent decide, and what was decided.
+struct NewEventSettings: View {
+    @Bindable var store: Store
+    @State private var found: String?
+
+    private var tool: AgentTool { store.config.agentTool }
+
+    var body: some View {
+        PDGroup("New Events", caption: "Only events that are new in your calendars, once for a whole series. Never for changed events, events you already had, or what the filters above skip. No answer means it alerts as usual.") {
+            PDToggle("Ask about new events", caption: "A small pop-up asks whether MeetAlert should alert you before it or ignore it.", isOn: $store.config.askAboutNewEvents)
+                .onChange(of: store.config.askAboutNewEvents) { store.tick() }
+            if store.config.askAboutNewEvents {
+                PDPicker("Agent", selection: $store.config.agentTool) {
+                    ForEach(AgentTool.allCases, id: \.self) { Text($0 == .claude ? "Claude (Haiku)" : $0.name).tag($0) }
+                }
+                PDBlock {  // whole and before the switch: a caption would fold it
+                    Text(verbatim: consent).font(.callout).foregroundStyle(Theme.look.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                }
+                PDToggle("Let an agent decide", caption: "The pop-up then tells you what \(tool.name) decided, and one click turns it around. When it isn't sure or can't answer, you are asked.", problem: problem, isOn: $store.config.agentDecides)
+                    .disabled(found == nil && !store.config.agentDecides)
+                PDField("Location of \(tool.command)", text: $store.config.agentPath, prompt: found ?? "/path/to/\(tool.command)")
+            }
+        }
+        .onAppear(perform: find)
+        .onChange(of: store.config.agentTool, find)
+        .onChange(of: store.config.agentPath, find)
+        .onChange(of: store.config.agentRules) { _, rules in
+            if rules.count > EventAgent.maxRules { store.config.agentRules = String(rules.prefix(EventAgent.maxRules)) }
+        }
+
+        if store.config.askAboutNewEvents, store.config.agentDecides {
+            PDGroup("Your Rules", caption: "In your own words. \(tool.name) follows them and uses common sense for the rest. Up to \(EventAgent.maxRules.formatted()) characters.") {
+                PDBlock {
+                    VStack(alignment: .leading, spacing: 8) {
+                        TextEditor(text: $store.config.agentRules)
+                            .font(.body).scrollContentBackground(.hidden)
+                            .accessibilityLabel("Your rules")
+                            .padding(.vertical, 5)
+                            .pdField(height: 84)
+                        Button("Restore Default Rules") { store.config.agentRules = EventAgent.defaultRules }
+                            .buttonStyle(PDButtonStyle(small: true))
+                            .disabled(store.config.agentRules == EventAgent.defaultRules)
+                    }
+                }
+            }
+        }
+        if !store.newEvents.recent.isEmpty {
+            PDGroup("Recent Decisions", caption: store.newEvents.unsaved ? "The last change couldn't be saved to disk. MeetAlert keeps trying." : "Change one here at any time.") {
+                ForEach(store.newEvents.recent) { d in
+                    PDLine(d.title, caption: Self.caption(d), strong: true) {
+                        Picker(d.title, selection: Binding(get: { d.action }, set: { store.newEvents.choose(d.id, $0) })) {
+                            Text("Alert").tag(EventDecision.Action.alert)
+                            Text("Ignore").tag(EventDecision.Action.ignore)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }
+                }
+            }
+        }
+    }
+
+    private func find() { found = store.newEvents.findTool(store.config) }
+
+    /// What is sent, and to whom: readable before the switch can be turned on.
+    private var consent: String {
+        "With an agent, MeetAlert runs the \(tool.command) command on this Mac, on your own \(tool == .claude ? "Claude" : "ChatGPT") plan, at most \(NewEventLog.dailyCalls) times a day. "
+            + "Sent to \(tool.company) for each new event: its title, start and length, whether it is all day or repeats, the calendar's name, the number of guests, "
+            + "whether it has a video link or a location, and whether you are busy, free, tentative or out of office. Your rules go with it. Never its notes, its guests, its address or its links, unless the title itself says them."
+    }
+
+    private var problem: String {
+        if found == nil {
+            return store.config.agentPath.isEmpty ? "The \(tool.command) command wasn't found on this Mac. Install it, or enter its location below."
+                : "There is no \(tool.command) command at this location."
+        }
+        guard store.config.agentDecides else { return "" }
+        if let until = store.newEvents.log.pausedUntil, until > Date() {
+            return "Paused until \(until.formatted(date: .abbreviated, time: .shortened)): your plan's limit is used up, and more calls would cost extra. You are asked instead."
+        }
+        switch store.newEvents.problem {
+        case nil: return ""
+        case .notFound: return "The \(tool.command) command wasn't found. You were asked instead."
+        case .signedOut: return "\(tool.name) isn't signed in. Run \(tool.command) in Terminal and sign in. You were asked instead."
+        case .apiKey: return "\(tool.name) isn't signed in with a plan. Calls could cost money each time, so MeetAlert doesn't make them. You were asked instead."
+        case .timedOut: return "\(tool.name) took too long. You were asked instead."
+        case .failed, .unreadable, .overPlan: return "\(tool.name) couldn't answer. Update it if this comes back. You were asked instead."
+        }
+    }
+
+    private static func caption(_ d: EventDecision) -> String {
+        let when = d.start.formatted(date: .abbreviated, time: .shortened) + (d.isRepeating ? ", repeats" : "")
+        let who = switch d.maker {
+        case .user: "You decided"
+        case .agent: d.reason.isEmpty ? "Decided by the agent" : d.reason
+        case .nobody: "No answer"
+        }
+        return "\(when) · \(who)"
     }
 }
 
