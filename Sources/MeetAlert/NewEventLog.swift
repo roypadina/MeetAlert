@@ -17,7 +17,7 @@ struct ScannedEvent: Equatable, Sendable {
     var availability = "unknown"
     var isFiltered = false
 
-    private var hashes: (id: String, print: String)?
+    var hashes: (id: String, print: String)?  // not private: with older compilers that hides the initializer
 
     /// With its two hashes made: a year of events is too many of them for the main thread.
     func hashed() -> ScannedEvent {
