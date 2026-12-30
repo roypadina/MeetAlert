@@ -343,6 +343,7 @@ later under **Recent Decisions**.
 - What it ignores still alerts until the pop-up has shown you the decision. The pop-up waits until you are at your Mac, and its
   time runs only while you are there. If the event is about to start before that, it alerts.
 - If an event it ignored gets another title, guests, a video link or a place, that decision ends and the event alerts.
+  In a series only the changed one does.
 - If it isn't sure, fails, isn't signed in or takes longer than a minute, you are asked. A failure never ignores an event.
 - MeetAlert checks first that the tool is signed in with a plan. With an API key it makes no call and asks you instead. A call that counts as paid extra use pauses the agent until your plan's limit resets.
 - If MeetAlert doesn't find the command, enter its location in Settings. What is sent: see [Privacy](#privacy).

@@ -499,6 +499,36 @@ final class NewEventsTests: XCTestCase {
         XCTAssertLessThan(NewEventPanel.page(events.items, events, block: block).count, 4, "a low screen draws fewer")
     }
 
+    /// A question closed by a click makes room for a row that the card has not drawn yet.
+    func testARowThatWasNotDrawnYetIsNotClosed() {
+        let events = make()
+        var items = ["A", "B", "C", "D"].map { NewEvents.Item(event: NewEventLookTests.event($0), kind: .ask(note: "Claude isn't sure.")) }
+        items.append(NewEvents.Item(event: NewEventLookTests.event("Customer call"), kind: .told(.ignore, reason: "Nobody else.")))
+        let block = PDNoticeBlock(compact: true)
+        let rows = items.map { NewEventPanel.notice($0, events, inGroup: true) }
+        block.room = block.height(Array(rows.prefix(4))) + 40
+        let shown = Set(NewEventPanel.page(items, events, block: block).map(\.id))
+        XCTAssertEqual(shown.count, 4)
+        block.toggle(rows[0])
+        XCTAssertEqual(NewEventPanel.page(items, events, block: block).count, 5)
+        XCTAssertEqual(Set(NewEventPanel.drawn(items, events, block: block, shown: shown)), shown)
+    }
+
+    /// In Store, with the setting off: the agent's Ignore ends with what it saw, the user's own does not.
+    func testStoreAlertsWhatChangedAfterTheAgentIgnoredIt() {
+        let store = Store(configDir: directory)
+        let hold = NewEventLookTests.event("Hold")
+        func meeting(_ title: String) -> Store.Meeting {
+            Store.Meeting(key: title, title: title, start: hold.start, end: hold.end, hasPhysicalLocation: false, joinURL: nil, seriesId: nil, calendarTitle: "Work",
+                          calendarColor: nil, eventId: hold.id, basis: EventIdentity.basis(title: title, guests: 0, hasVideoLink: false, hasLocation: false))
+        }
+        store.sampleWeek = [meeting("Hold"), meeting("Contract signing")]
+        store.newEvents.keep(hold, .ignore, .agent, "Nobody else.")
+        XCTAssertEqual(store.upcomingWeek().map(\.title), ["Contract signing"])
+        store.newEvents.keep(hold, .ignore, .user, "")
+        XCTAssertTrue(store.upcomingWeek().isEmpty)
+    }
+
     func testThePopUpsTimeRunsOnlyWhileSomeoneIsThere() {
         XCTAssertTrue(NewEventPanel.someoneIsThere(idle: 3, locked: false))
         XCTAssertFalse(NewEventPanel.someoneIsThere(idle: 12, locked: false))

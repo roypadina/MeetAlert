@@ -58,7 +58,7 @@ import Observation
         items = log.decisions.filter { $0.maker == .agent && !$0.told }.reversed().map { Item(event: Self.event($0), kind: .told($0.action, reason: $0.reason)) }
     }
 
-    func ignores(_ id: String, isTwin: (String) -> Bool = { _ in false }) -> Bool { log.ignores(id, isTwin: isTwin) }
+    func ignores(_ id: String, basis: String? = nil, isTwin: (String) -> Bool = { _ in false }) -> Bool { log.ignores(id, basis: basis, isTwin: isTwin) }
 
     /// Asks the tool whether it is signed in. Sends nothing.
     func checkSignIn() async {

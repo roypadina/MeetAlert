@@ -204,10 +204,27 @@ final class NewEventLogTests: XCTestCase {
             _ = scan([], &log, at: base)
             log.record(try XCTUnwrap(scan([hold], &log).first), action: .ignore, maker: maker, reason: "Nobody else.", told: true, now: later)
             log = try JSONDecoder().decode(NewEventLog.self, from: JSONEncoder().encode(log))
+            XCTAssertEqual(log.ignores(hold.id, basis: changed.basis), silent, "before the next scan, and while the setting is off")
             XCTAssertTrue(scan([changed], &log).isEmpty)
-            XCTAssertEqual(log.ignores(hold.id), silent, changed.title)
+            XCTAssertEqual(log.ignores(hold.id, basis: changed.basis), silent, changed.title)
             XCTAssertEqual(log.decisions.first?.action, silent ? .ignore : .alert)
         }
+    }
+
+    /// No scan runs while the setting is off. In a series only the changed occurrence alerts.
+    func testAChangedOccurrenceAlertsWithoutAScanAndTheOthersStaySilent() throws {
+        var log = NewEventLog()
+        _ = scan([], &log, at: base)
+        let weekly = [2.0, 9, 16].map { event("weekly", $0, title: "Hold", repeating: true) }
+        log.record(try XCTUnwrap(scan(weekly, &log).first), action: .ignore, maker: .agent, reason: "Nobody else.", told: true, now: later)
+        var signing = event("weekly", 2, title: "Contract signing", repeating: true)
+        signing.guests = 5
+        XCTAssertFalse(log.ignores(signing.id, basis: signing.basis))
+        XCTAssertTrue(scan([signing] + weekly.dropFirst(), &log).isEmpty)
+        XCTAssertFalse(log.ignores(signing.id, basis: signing.basis))
+        XCTAssertTrue(log.ignores(weekly[1].id, basis: weekly[1].basis))
+        log.setAction(signing.id, .ignore, now: later)
+        XCTAssertTrue(log.ignores(signing.id, basis: signing.basis), "the user's own")
     }
 
     func testACopyIsSilentOnlyWhileItIsOne() throws {

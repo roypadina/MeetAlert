@@ -41,7 +41,7 @@ struct ScannedEvent: Equatable, Sendable {
     }
 
     /// What an agent's Ignore rests on.
-    fileprivate var basis: String { EventIdentity.basis(title: title, guests: guests, hasVideoLink: hasVideoLink, hasLocation: hasLocation) }
+    var basis: String { EventIdentity.basis(title: title, guests: guests, hasVideoLink: hasVideoLink, hasLocation: hasLocation) }
 
     fileprivate var fingerprint: String {
         hashes?.print ?? EventIdentity.fingerprint(title: title, start: start, end: end)
@@ -223,8 +223,9 @@ struct NewEventLog: Codable, Equatable {
             decisions[index].title = event.title
             decisions[index].start = event.start
             decisions[index].end = event.end
-            // The agent ignored something else: a hold became a meeting. The user's own Ignore stays with the event.
-            if decisions[index].maker == .agent, decisions[index].action == .ignore, let basis = decisions[index].basis, basis != event.basis {
+            // The agent ignored something else: a hold became a meeting. `ignores` sees that at once, for a series each time by itself;
+            // here the list says so. The user's own Ignore stays with the event.
+            if !event.isRepeating, decisions[index].maker == .agent, decisions[index].action == .ignore, let basis = decisions[index].basis, basis != event.basis {
                 (decisions[index].action, decisions[index].maker, decisions[index].told) = (.alert, .nobody, true)
                 decisions[index].reason = "It changed after the agent ignored it."
             }
@@ -265,9 +266,10 @@ struct NewEventLog: Codable, Equatable {
 
     /// The event itself, also at another time or with another title. A copy that was asked about with it only while it still is one: `isTwin` says whether
     /// the event with this id is alike right now (`likeness`). A look-alike that came later is never silenced, nor is anything on a
-    /// decision that nobody has seen yet.
-    func ignores(_ id: String, isTwin: (String) -> Bool = { _ in false }) -> Bool {
-        decisions.contains { $0.action == .ignore && $0.told && ($0.id == id || ($0.ids.contains(id) && isTwin($0.id))) }
+    /// decision that nobody has seen yet. `basis` is that of the event now: an agent's Ignore holds only while it is what the agent saw
+    /// (nil: only whether there is an Ignore).
+    func ignores(_ id: String, basis: String? = nil, isTwin: (String) -> Bool = { _ in false }) -> Bool {
+        decisions.contains { $0.action == .ignore && $0.told && (basis == nil || $0.maker == .user || $0.basis == basis) && ($0.id == id || ($0.ids.contains(id) && isTwin($0.id))) }
     }
 
     mutating func forgetCalendars() {

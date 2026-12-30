@@ -74,14 +74,19 @@ final class NewEventPanel {
         items.count < 2 ? items : Array(items.prefix(block.shown(items.map { notice($0, events, inGroup: true) })))
     }
 
+    /// The rows on screen now. A row closed by a click makes room, but the card draws the next one only when it is shown again.
+    static func drawn(_ items: [NewEvents.Item], _ events: NewEvents, block: PDNoticeBlock, shown: Set<String>) -> [String] {
+        page(items, events, block: block).map(\.id).filter(shown.contains)
+    }
+
     /// Its time runs only while someone is there: a closed decision counts as seen. Who reads without touching anything just gets longer.
     static func someoneIsThere(idle: TimeInterval, locked: Bool) -> Bool { idle < 10 && !locked }
 
     private func tick() {
         if SupportPanel.micInUse() { return hide() }
-        guard !overCard, !overMenu, Self.someoneIsThere(idle: SupportPanel.idleSeconds(), locked: isScreenLocked()) else { return }
+        guard !overCard, !overMenu, Self.someoneIsThere(idle: SupportPanel.idleSeconds(), locked: isScreenLocked() || isSwitchedOut()) else { return }
         left -= 1
-        if left <= 0 { events.close(Self.page(events.items, events, block: block).map(\.id)) }
+        if left <= 0 { events.close(Self.drawn(events.items, events, block: block, shown: shown)) }
     }
 
     /// The second click of a double-click: a row goes with the first one, and the next row's button is under the pointer by then.

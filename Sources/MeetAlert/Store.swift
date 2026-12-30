@@ -20,6 +20,11 @@ func isScreenLocked() -> Bool {
     return (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
 }
 
+/// Another user is at this Mac (fast user switching): what we show, nobody sees.
+func isSwitchedOut() -> Bool {
+    (cgSessionCopyCurrentDictionary?() as? [String: Any])?["kCGSSessionOnConsoleKey"] as? Bool == false
+}
+
 @Observable @MainActor
 final class Store {
     struct Meeting: Identifiable {
@@ -34,6 +39,7 @@ final class Store {
         let calendarColor: NSColor?  // Settings override, else the calendar's own macOS colour
         var eventId = ""  // ScannedEvent.id: the same when it is moved or renamed, and for every occurrence
         var likeness = ""  // ScannedEvent.likeness: the same for a copy in another calendar
+        var basis = ""  // ScannedEvent.basis: what an agent's Ignore rests on
         var id: String { key }
     }
 
@@ -821,7 +827,7 @@ final class Store {
         list.filter { m in
             !persisted.ignoredKeys.contains(m.key)
                 && (m.seriesId.map { !persisted.ignoredSeriesIds.contains($0) } ?? true)
-                && !newEvents.ignores(m.eventId) { Self.isAlike(m, $0, in: list) }
+                && !newEvents.ignores(m.eventId, basis: m.basis) { Self.isAlike(m, $0, in: list) }
         }
     }
 
@@ -899,7 +905,7 @@ final class Store {
                                seriesId: event.hasRecurrenceRules ? event.eventIdentifier : nil,
                                calendarTitle: event.calendar?.title ?? "",
                                calendarColor: self.colorFor(event.calendar),
-                               eventId: scanned.id, likeness: scanned.likeness)
+                               eventId: scanned.id, likeness: scanned.likeness, basis: scanned.basis)
             }
     }
 
