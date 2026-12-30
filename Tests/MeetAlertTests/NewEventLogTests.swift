@@ -223,6 +223,7 @@ final class NewEventLogTests: XCTestCase {
         XCTAssertTrue(scan([signing] + weekly.dropFirst(), &log).isEmpty)
         XCTAssertFalse(log.ignores(signing.id, basis: signing.basis))
         XCTAssertTrue(log.ignores(weekly[1].id, basis: weekly[1].basis))
+        XCTAssertEqual(log.decisions.first?.title, "Hold", "what was ignored, not what alerts")
         log.setAction(signing.id, .ignore, now: later)
         XCTAssertTrue(log.ignores(signing.id, basis: signing.basis), "the user's own")
     }

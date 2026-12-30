@@ -220,12 +220,14 @@ struct NewEventLog: Codable, Equatable {
 
         for index in decisions.indices {
             guard let event = scanned.first(where: { $0.ids.contains(decisions[index].id) }) else { continue }
+            // The agent ignored something else: a hold became a meeting. `ignores` sees that by itself, here the list says so: a series
+            // keeps the name of what was ignored. The user's own Ignore stays with the event.
+            let old = decisions[index], isAnother = old.maker == .agent && old.action == .ignore && old.basis != nil && old.basis != event.basis
+            if isAnother, event.isRepeating { continue }
             decisions[index].title = event.title
             decisions[index].start = event.start
             decisions[index].end = event.end
-            // The agent ignored something else: a hold became a meeting. `ignores` sees that at once, for a series each time by itself;
-            // here the list says so. The user's own Ignore stays with the event.
-            if !event.isRepeating, decisions[index].maker == .agent, decisions[index].action == .ignore, let basis = decisions[index].basis, basis != event.basis {
+            if isAnother {
                 (decisions[index].action, decisions[index].maker, decisions[index].told) = (.alert, .nobody, true)
                 decisions[index].reason = "It changed after the agent ignored it."
             }
