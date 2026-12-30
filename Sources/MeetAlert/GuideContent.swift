@@ -26,7 +26,7 @@ enum GuideApp {
     }
 
     /// A release with Added/Changed entries that deliberately gets no What's New page: set to that version.
-    static let reviewedFor = "1.21.0"
+    static let reviewedFor = "1.22.2"
     /// A release whose fixes nobody can notice in the app: set to that version.
     static let fixesReviewedFor = "1.22.1"
 
@@ -85,9 +85,9 @@ enum GuideApp {
                   text: "The countdown is bigger and has its own colour: teal, amber in the last minute, red once the meeting starts or goes unanswered. Long titles take two lines, and the small Island has Join without opening it.",
                   picture: "The same alert as an Island, a Capsule and a Hairline, side by side.", art: .styles,
                   guide: "alerts"),
-        GuidePage(news: "fixes", introduced: "1.20.0", updated: "1.22.1", changed: "Lists the fixes in this update",
+        GuidePage(news: "fixes", introduced: "1.20.0", updated: "1.22.2", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
-                  text: "Long meeting titles can be read in full. Grouped meetings show two lines before they cut a title, and an opened meeting or a single alert shows all of it.",
+                  text: "A report or a request you typed but did not send is back when you open its window again, also after a quit, an update or a crash.",
                   picture: "One group of three meetings, newest first; Design review is open with Join and Snooze 5 Min; every row has a dismiss ✕ and the header has Dismiss All.",
                   art: .group),
     ]
