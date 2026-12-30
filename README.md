@@ -71,7 +71,7 @@ brew install --cask roypadina/tap/meetalert
 - **Travel-lead alerts** for meetings with a physical address — one extra early alert to account for getting there. It sends one high-priority push and never rings: no urgent, no escalation, as long as a later alert follows it. Plain "Google Meet" and "Google Meet (instructions in description)" location labels don't trigger travel alerts; physical locations still do, even when the event also has a video-call link.
 - Per-calendar checklist, all-day filtering, and keyword-based ignore list.
 - Menu-bar countdown to your next meeting (or time left in the one you're in), with the icon itself carrying the state — plain calendar when nothing's close, a clock inside 2 hours, a badged clock inside 3 minutes, a filled clock while a meeting runs, a warning triangle if something needs attention. Short on space? **Settings → Menu Bar** trims the text to the time only, or to a minimal countdown (`12m`, `1h`) — with one choice for the built-in display alone and another for when an external display is connected. Opens at login if you choose, and re-scans immediately on wake. A **Current Alert** section in the menu has Join / Snooze / Dismiss, VoiceOver announces each alert, and `meetalert://settings|snooze|dismiss` is there for Shortcuts and Raycast.
-- Ad-hoc signed, un-notarized. Network calls: the ntfy push you configure, the update check, one anonymous usage report a day (you can turn it off; see [Privacy](#privacy)), and a bug report or feature request when you send one. MeetAlert asks once (on its second launch) whether to check for updates automatically; with your yes it checks once a day by downloading the release feed from GitHub, which sends nothing about you.
+- Signed with my own certificate, not notarized by Apple. Network calls: the ntfy push you configure, the update check, one anonymous usage report a day (you can turn it off; see [Privacy](#privacy)), and a bug report or feature request when you send one. MeetAlert asks once (on its second launch) whether to check for updates automatically; with your yes it checks once a day by downloading the release feed from GitHub, which sends nothing about you.
 
 ## Install
 
@@ -87,7 +87,7 @@ macOS 14 Sonoma or later · Apple Silicon and Intel (universal binary)
 
 ### First launch
 
-MeetAlert is ad-hoc signed (not notarized). If macOS blocks it, open **System Settings →
+MeetAlert is signed with my own certificate, not notarized by Apple. If macOS blocks it, open **System Settings →
 Privacy & Security**, scroll down and click **Open Anyway** next to MeetAlert (right-click → Open
 no longer works on macOS 15+). Or clear quarantine once:
 
