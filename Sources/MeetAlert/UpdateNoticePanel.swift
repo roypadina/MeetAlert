@@ -26,15 +26,14 @@ func makeUpdateCard(name: String, icon: PDIcon?, version: String, count: Int,
 @MainActor
 final class UpdateNoticePanel: PopupMovePanel {
     private let floats: PDFloatPanels
+    private var screenObserver: NSObjectProtocol?
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
     init(content: PDNotice, theme: PDTheme, visibleFrame: NSRect,
          dismiss: @escaping () -> Void) {
         let style = PDNoticeStyle.island
-        let size = style.windowSize
-        let frame = NSRect(x: visibleFrame.maxX - size.width, y: visibleFrame.maxY - size.height - 8,
-                           width: size.width, height: size.height)
+        let frame = Self.frame(in: visibleFrame)
         let floats = PDFloatPanels(theme: theme)
         self.floats = floats
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -55,10 +54,27 @@ final class UpdateNoticePanel: PopupMovePanel {
         floats.attach(self)
         let move = PopupMove()
         popupMove = move
-        move.attach(to: self, card: { _ in PopupMove.Card(width: PDNoticeStyle.width, leftInset: style.inset) })
+        move.attach(to: self, card: { _ in Self.card })
+        // Its display went away: back to the default place. Otherwise it stays where it was put.
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let move = self.popupMove, let screen = NSScreen.main else { return }
+                move.setFrame(move.placed(Self.frame(in: screen.visibleFrame), card: Self.card), on: self)
+            }
+        }
+    }
+
+    private static var card: PopupMove.Card { PopupMove.Card(width: PDNoticeStyle.width, leftInset: PDNoticeStyle.island.inset) }
+
+    private static func frame(in visible: NSRect) -> NSRect {
+        let size = PDNoticeStyle.island.windowSize
+        return NSRect(x: visible.maxX - size.width, y: visible.maxY - size.height - 8, width: size.width, height: size.height)
     }
 
     func hide() {
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
         popupMove?.detach()
         floats.detach(self)
         orderOut(nil)

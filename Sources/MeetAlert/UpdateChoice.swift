@@ -51,6 +51,15 @@ enum UpdatePreferences {
     static let quietKey = "updates.quiet"
     static let quietPopUpKey = "updates.quietPopUp"
 
+    /// For the app's anonymous usage settings (key `updateChecks`): the choice's name, or "unset" while Sparkle has not asked yet.
+    static func usageValue(info: [String: Any], defaults: UserDefaults) -> String {
+        func stored(_ key: String) -> NSNumber? { defaults.object(forKey: key) as? NSNumber ?? info[key] as? NSNumber }
+        let interval = stored("SUScheduledCheckInterval")?.doubleValue ?? UpdateChoice.day
+        guard interval > 0 else { return String(describing: UpdateChoice.never) }
+        guard let checks = stored("SUEnableAutomaticChecks")?.boolValue else { return "unset" }
+        return String(describing: UpdateChoice(checks: checks, interval: interval, quiet: defaults.bool(forKey: quietKey)))
+    }
+
     @MainActor
     static func choice(in settings: UpdateCheckSettings, defaults: UserDefaults, bundle: Bundle) -> UpdateChoice {
         let checksKey = "SUEnableAutomaticChecks"

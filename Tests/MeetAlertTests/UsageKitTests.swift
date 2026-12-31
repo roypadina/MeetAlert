@@ -27,7 +27,7 @@ final class UsageKitTests: XCTestCase {
         defer { d.removePersistentDomain(forName: name) }
         XCTAssertEqual(UsageData.updateSettings(info: [:], defaults: d, sparkle: false), ["updateChecks": "none"])
         XCTAssertEqual(UsageData.updateSettings(info: [:], defaults: d, sparkle: true),
-                       ["updateChecks": "rightAway", "autoInstall": "false", "skippedVersion": "false"])
+                       ["updateChecks": "unset", "autoInstall": "false", "skippedVersion": "false"])
         XCTAssertEqual(UsageData.updateSettings(info: ["SUEnableAutomaticChecks": true], defaults: d, sparkle: true)["updateChecks"], "rightAway")
         d.set(true, forKey: "SUEnableAutomaticChecks")
         d.set(UpdateChoice.week, forKey: "SUScheduledCheckInterval")
