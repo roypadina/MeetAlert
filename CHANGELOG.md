@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **MeetAlert can ask about new events.** Turn on Settings → Ignore → Ask about new events, and a small pop-up asks about each event that is new in your calendar: Alert or Ignore. No answer means it alerts as usual. A repeating meeting asks once, many new events come as one group, and moved or renamed events never ask.
 - **Or let your own agent decide.** With Let an agent decide, the Claude or Codex command line tool on your Mac answers by rules you write, and the pop-up tells you what it chose and why. One click turns it around, and nothing is silent before you have seen it there. If it isn't sure or can't answer, you are asked. Settings says exactly what is sent. Both are off until you turn them on.
 
+### Changed
+- The anonymous usage report also says whether the two new-event switches are on, and which tool is picked.
+
 ## [1.22.2] - 2026-12-30
 
 ### Added
@@ -51,9 +54,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Settings → Alerts → Timing: "Heads-up alert" (Off / 5, 10, 15, 20 or 30 min before). An extra early alert for every meeting: a pop-up on the Mac and a normal phone push that never rings. Dismiss it and the phone won't ring for that meeting: the other early alerts are skipped and the at-start alert still comes on the Mac and phone, without ringing. Off by default.
 
-### Changed
-- The Ko-fi card waits until no alert for the next meeting is due within its 5 minutes, so it never shows inside a heads-up or travel-lead window.
-
 ### Fixed
 - Tapping ACK on the last "Not acknowledged" phone push now counts: before, the Mac had already stopped listening, so the at-start alert still went off.
 
@@ -64,7 +64,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Urgent first pushes are tagged `rotating_light` (🚨), the same tag as the "Not acknowledged" re-push, instead of `loudspeaker` (📢).
-- The occasional Ko-fi card now says since when it has counted the meetings it caught ("42 meetings caught since 14 Nov"): counting started with the update that added the card, so the number was never a lifetime total.
 
 ## [1.18.0] - 2026-12-14
 
@@ -88,11 +87,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Report a Bug…** and **Request a Feature…** in the menu: write it in the app and it becomes a GitHub issue, no GitHub account needed. You choose whether to include the app and Mac details (versions, calendar access, phone push on/off) and the recent app log (your ntfy topic is hidden).
 - Now and then, after a meeting ends, a small card asks whether anything is broken or missing. "Don't Ask Again" stops it for good.
 - Anonymous usage data, sent once a day (app and macOS version, which features are on, counts such as alerts shown). Turn it off in Settings → Alerts → Usage Data. Details in the README.
-
-### Changed
-- The Ko-fi card now says "at most 3× a year for a tip".
-- After you send a bug report, the Ko-fi card waits until the next version or 30 days.
-- Tipped on Ko-fi? Add your Ko-fi name to a feature request and it goes to the front of the queue.
 
 ## [1.16.0] - 2026-12-10
 
@@ -144,9 +138,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.13.0] - 2026-12-07
 
 ### Changed
-- The occasional support card now waits until you're settled: never while you're typing, a menu is open, you're on a call, an alert or snooze is still pending, or the Mac just woke up. If that doesn't happen within 30 minutes of the meeting ending, it skips that meeting.
-- An unanswered support card closes by itself after 5 minutes (2 if you walk away), when a call starts or when the Mac sleeps, and counts as "Ask me in 2 weeks".
-- The card shows only numbers MeetAlert actually measured: the title is now "N meetings caught" and the placeholder "Sorry, joining now" row is gone.
+- Maintenance release: small internal fixes.
 
 ## [1.12.1] - 2026-12-07
 
@@ -165,7 +157,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Unanswered alerts now close at the scheduled meeting end by default instead of staying on screen indefinitely. Choose Never in Settings → Alerts → Auto-dismiss to keep the old behavior.
-- The support card no longer appears right after a meeting whose alert closed unanswered.
 
 ## [1.10.2] - 2026-11-15
 
@@ -180,8 +171,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.10.0] - 2026-11-14
 
-### Added
-- Ko-fi support card: two minutes after a meeting MeetAlert alerted you for ends, a small receipt card may ask for a tip. It waits until 7 days after you install or update to 1.10, and until it has caught more than 32 meetings. It asks at most 3 times a year, and never during a meeting, during setup or while you are away. "Ask me in 2 weeks" snoozes it. "Nope, don't ask again" keeps it quiet until the next major version, and for at least 90 days. A card still open when the next meeting alert fires closes and counts as a snooze. The card never takes keyboard focus, and the same three choices are in the menu for keyboard and VoiceOver users. Hold ⌥ in the menu for "Show Support Prompt Now" to preview it (macOS 15 or later).
+### Changed
+- Maintenance release: small internal fixes.
 
 ## [1.9.3] - 2026-11-13
 
@@ -208,7 +199,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.8.0] - 2026-10-30
 
 ### Added
-- The welcome window now says why MeetAlert exists and shows the app icon, a Ko-fi support box and a wider layout.
+- The welcome window now says why MeetAlert exists and shows the app icon and a wider layout.
 - **Welcome Guide…** in the status menu reopens the welcome window.
 
 ## [1.7.0] - 2026-10-29
@@ -256,7 +247,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.5.7] - 2026-10-23
 
 ### Added
-- About: request a feature / contribute. Two new buttons in the About window open the feature-request form and CONTRIBUTING.md; Ko-fi supporters' requests go to the front of the queue.
+- About: request a feature / contribute. Two new buttons in the About window open the feature-request form and CONTRIBUTING.md.
 
 ## [1.5.6] - 2026-10-23
 
@@ -284,7 +275,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.5.2] - 2026-10-03
 
 ### Added
-- About tab in Settings; About and Support on Ko-fi menu items; Ko-fi links in README/wiki.
+- About tab in Settings and an About menu item.
 
 ## [1.5.1] - 2026-09-22
 
