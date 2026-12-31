@@ -323,6 +323,8 @@ Off by default. **Settings → Ignore → Ask about new events** shows a small p
 with **Alert**, **Ignore**, and **Snooze**. Drag a meeting or new-event pop-up to move it.
 Choose **Snooze** to see the new-event pop-up again in 15 minutes, 1 hour, or 4 hours if the event still needs an answer or has an unread decision.
 
+<img src="docs/screenshots/new-events.png" width="560" alt="Two MeetAlert pop-ups: a new Design review asks Alert or Ignore, and Focus time was ignored by the agent, with the reason and an Alert Instead button.">
+
 - **No answer means it alerts as usual.** The pop-up never takes the keyboard, waits while you type, are on a call or have
   an alert open, and is also in the menu under **New Events**.
 - **An Ignore is for that event in that calendar.** It stays with the event when that is moved to another time or renamed. The
@@ -336,6 +338,8 @@ Choose **Snooze** to see the new-event pop-up again in 15 minutes, 1 hour, or 4 
 **Let an agent decide** uses the `claude` (Haiku) or `codex` command line tool that you already have, on your own plan. You
 write the rules in your own words, and the pop-up tells you what it decided and why; one click turns it around, there or
 later under **Recent Decisions**.
+
+<img src="docs/screenshots/settings-new-events.png" width="600" alt="MeetAlert Settings, Ignore, New Events: Ask about new events and Let an agent decide are on, with the agent, your rules and the recent decisions.">
 
 - It runs without tools, plug-ins, project files or a saved session, at most 20 times a day, several new events in one call.
 - What it ignores still alerts until the pop-up has shown you the decision. The pop-up waits until you are at your Mac, and its
