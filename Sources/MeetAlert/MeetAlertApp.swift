@@ -92,8 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-private struct MenuContent: View {
+struct MenuContent: View {
     let store: Store
+    @ObservedObject private var notice = Updates.notice
     /// GuideKit's seen-version key: closing What's New changes it, so the "New" title refreshes (statics aren't tracked).
     @AppStorage("guide.newsSeenVersion") private var guideNewsSeen: String?
 
@@ -192,7 +193,7 @@ private struct MenuContent: View {
         }
         Divider()
         Button(Updates.menuTitle) { Updates.menuAction() }
-            .disabled(!Updates.notice.canCheck)
+            .disabled(!notice.canCheck)
         Button("Settings…") { SettingsWindow.shared.show() }.keyboardShortcut(",")
         Button("Edit Config File…") { NSWorkspace.shared.open(Store.configURL) }
         Divider()

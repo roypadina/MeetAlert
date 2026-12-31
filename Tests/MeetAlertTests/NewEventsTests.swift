@@ -29,7 +29,11 @@ final class NewEventsTests: XCTestCase {
         events.config = { self.config }
         events.free = { self.free }
         events.isShowing = { self.showing }
-        events.present = { self.shown.append($0); self.showing = !$0.isEmpty }
+        events.present = { [weak events] items in
+            self.shown.append(items)
+            self.showing = !items.isEmpty
+            events?.didShow(Set(items.map(\.id)))
+        }
         events.onChoice = { self.choices.append($0) }
         events.findTool = { _ in "/made/up/claude" }
         events.decide = { list, _, _ in self.asked.append(list); return try self.answer(list) }
@@ -110,6 +114,29 @@ final class NewEventsTests: XCTestCase {
         scan(events, [soon], at: now.addingTimeInterval(50))
         events.step(now: now.addingTimeInterval(3_600))
         XCTAssertEqual(shown.last, [])
+        XCTAssertTrue(events.items.isEmpty)
+        XCTAssertTrue(events.recent.isEmpty)
+    }
+
+    func testDeletedDecisionDoesNotReturnWhenItsSnoozeExpiredWhileBusy() async {
+        let events = make()
+        config.agentDecides = true
+        let meeting = event("a", "Design review")
+        answer = { self.result($0, ["Design review": AgentAnswer(verdict: .ignore, reason: "Optional.")]) }
+        appear(events, [meeting])
+        await until("agent decision presented") { self.showing }
+
+        let now = Date()
+        events.snooze(meeting.id, seconds: 900, now: now)
+        XCTAssertFalse(showing)
+        free = false
+        events.step(now: now.addingTimeInterval(900))
+        XCTAssertFalse(showing)
+        scan(events, [], at: now.addingTimeInterval(901))
+        free = true
+        events.step(now: now.addingTimeInterval(902))
+
+        XCTAssertFalse(showing)
         XCTAssertTrue(events.items.isEmpty)
         XCTAssertTrue(events.recent.isEmpty)
     }

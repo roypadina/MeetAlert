@@ -177,14 +177,17 @@ import Observation
         }
         let ids = Set(items.map(\.id))
         let current = !outdated
-        snoozedUntil = snoozedUntil.filter { ids.contains($0.key) && (!current || $0.value > now) }
+        snoozedUntil = snoozedUntil.filter { ids.contains($0.key) }
         let open = pending.values.filter { !isSoon($0.event, now: now) }
         if let newest = open.map(\.since).max(), let oldest = open.map(\.since).min(), agentTask == nil, !outdated,
            now >= newest.addingTimeInterval(Self.settle) || now >= oldest.addingTimeInterval(Self.longestWait) {
             let events = open.map(\.event).sorted { $0.start < $1.start }
             if config().agentDecides { ask(agent: events, now: now) } else { ask(user: events) }
         }
-        if isShowing() || (!visibleItems.isEmpty && agentTask == nil && free()) { present(visibleItems) }
+        let ready = items.filter { item in
+            snoozedUntil[item.id].map { current && $0 <= now } ?? true
+        }
+        if isShowing() || (!ready.isEmpty && agentTask == nil && free()) { present(ready) }
         scheduleRecheck(open: !open.isEmpty && !outdated)
     }
 
@@ -279,6 +282,11 @@ import Observation
         snoozedUntil[id] = now.addingTimeInterval(TimeInterval(seconds))
         if isShowing() { present(visibleItems) }
         scheduleRecheck(open: false)
+    }
+
+    // Keep due snoozes eligible for calendar validation until their rows actually fit on screen.
+    func didShow(_ ids: Set<String>) {
+        for id in ids { snoozedUntil[id] = nil }
     }
 
     /// Closed without an answer: a question alerts as always, a decision has been read.

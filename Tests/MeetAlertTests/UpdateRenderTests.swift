@@ -6,6 +6,16 @@ import XCTest
 
 @MainActor
 final class UpdateRenderTests: XCTestCase {
+    func testAboutAndMenuObserveUpdateAvailability() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let menu = MenuContent(store: Store(configDir: directory))
+        for view in [Mirror(reflecting: AboutView()), Mirror(reflecting: menu)] {
+            let observer = try XCTUnwrap(view.children.compactMap { $0.value as? ObservedObject<UpdateNotice> }.first)
+            XCTAssertTrue(observer.wrappedValue === Updates.notice)
+        }
+    }
+
     func testOffscreenRenders() throws {
         guard let folder = ProcessInfo.processInfo.environment["RENDER_KIT"] else { return }
         let directory = URL(fileURLWithPath: folder, isDirectory: true)

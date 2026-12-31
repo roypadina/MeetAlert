@@ -63,6 +63,7 @@ final class NewEventPanel {
         let page = Self.page(items, events, block: block)
         left = Self.seconds(left: left, page, shown: shown)
         shown = Set(page.map(\.id))
+        events.didShow(shown)
         host.rootView = AnyView(Self.view(items, events, block: block, hover: { [weak self] in self?.overCard = $0 }).environment(\.pdFloats, floats.floats))
     }
 
