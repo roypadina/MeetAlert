@@ -107,7 +107,7 @@ phone, menu bar, calendars), and **What's New in MeetAlert** shows changes since
 
 ### Updating
 
-In **Settings → Alerts → Updates**, pick **Right away**, **Once a week**, **Quietly**, or **Never check**. **Check for Updates…** checks now. An in-app update needs no `xattr` step and keeps the Calendar grant. Homebrew users can also run `brew upgrade --cask meetalert`.
+In **Settings → Alerts → Updates**, choose when a pop-up tells you about a new version: **When it is out**, **Once a week** or **Never**. A new version always shows in Settings and the menu. Turn off **Check for new versions every day** to stop the checks. **Check for Updates…** checks now. An in-app update needs no `xattr` step and keeps the Calendar grant. Homebrew users can also run `brew upgrade --cask meetalert`.
 
 ### Build from source
 

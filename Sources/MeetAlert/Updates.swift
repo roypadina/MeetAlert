@@ -5,6 +5,7 @@ import Sparkle
 @MainActor enum Updates {
     static let notice = UpdateNotice(
         name: GuideApp.name, theme: GuideApp.theme,
+        releaseNotes: URL(string: "https://github.com/roypadina/MeetAlert/blob/main/CHANGELOG.md")!,
         isBusy: {
             let store = SettingsWindow.shared.store
             return GuideApp.isBusy || GuideWindow.isShowing || store?.showingAlerts.isEmpty == false

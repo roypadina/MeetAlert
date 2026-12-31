@@ -30,15 +30,15 @@ final class UsageKitTests: XCTestCase {
                        ["updateChecks": "unset", "autoInstall": "false", "skippedVersion": "false"])
         XCTAssertEqual(UsageData.updateSettings(info: ["SUEnableAutomaticChecks": true], defaults: d, sparkle: true)["updateChecks"], "rightAway")
         d.set(true, forKey: "SUEnableAutomaticChecks")
-        d.set(UpdateChoice.week, forKey: "SUScheduledCheckInterval")
+        d.set("weekly", forKey: "updates.popUp")
         XCTAssertEqual(UsageData.updateSettings(info: [:], defaults: d, sparkle: true)["updateChecks"], "weekly")
-        d.set(true, forKey: UpdatePreferences.quietKey)
-        XCTAssertEqual(UsageData.updateSettings(info: [:], defaults: d, sparkle: true)["updateChecks"], "quiet")
+        d.set("never", forKey: "updates.popUp")
+        XCTAssertEqual(UsageData.updateSettings(info: [:], defaults: d, sparkle: true)["updateChecks"], "never")
         d.set(false, forKey: "SUEnableAutomaticChecks")
         d.set(true, forKey: "SUAutomaticallyUpdate")
         d.set("1.2.3", forKey: "SUSkippedVersion")
         XCTAssertEqual(UsageData.updateSettings(info: ["SUEnableAutomaticChecks": true], defaults: d, sparkle: true),
-                       ["updateChecks": "never", "autoInstall": "true", "skippedVersion": "true"])
+                       ["updateChecks": "off", "autoInstall": "true", "skippedVersion": "true"])
     }
 
     func testLaunchCounts() {

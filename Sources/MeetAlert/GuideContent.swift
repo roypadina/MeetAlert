@@ -97,8 +97,8 @@ enum GuideApp {
                   art: .newEvents, guide: "new-events"),
         GuidePage(news: "update-choice", introduced: "NEXT",
                   title: "Choose when to hear about updates",
-                  text: "In Settings › Alerts › Updates, choose Right away, Once a week, Quietly, or Never check. You can still check any time with Check for Updates.",
-                  picture: "The Updates settings with Quietly selected and a new version ready.", art: .updates),
+                  text: "In Settings › Alerts › Updates, choose when a pop-up tells you about a new version: when it is out, once a week or never. Settings and the menu always show it. You can still check any time with Check for Updates.",
+                  picture: "The Updates settings with Once a week selected and a new version ready.", art: .updates),
         GuidePage(news: "move-and-snooze", introduced: "NEXT",
                   title: "Move and snooze alerts",
                   text: "Drag a meeting or new-event pop-up to move it. In a new-event pop-up, choose Snooze to see it again in 15 minutes, 1 hour, or 4 hours if it still needs your attention.",
@@ -122,8 +122,8 @@ struct GuidePicture: View {
         Group {
             switch art {
             case .updates:
-                UpdateSettingsRows(choice: .constant(.quiet), quietPopUp: .constant(false), automaticInstall: false,
-                                   version: "2.7.0", canCheck: true, showWhatsNew: {}, check: {})
+                UpdateSettingsRows(checks: .constant(true), choice: .constant(.weekly), automaticInstall: false,
+                                   version: "2.7.0", canCheck: true, showWhatsNew: {}, openReleaseNotes: {}, check: {})
                     .frame(width: 440)
             case .alert:  // the default Island: as it first appears, then open
                 VStack(spacing: 14) { Self.alert(.upcoming, scale: 0.86, open: false); Self.alert(.upcoming, scale: 0.86) }
