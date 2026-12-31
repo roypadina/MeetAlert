@@ -105,7 +105,7 @@ final class UsageDataTests: XCTestCase {
                                           "installAge", "settings", "counts", "otherApps"])
         XCTAssertEqual(Set(settings.keys), ["alertTimes", "lateNag", "autoDismiss", "phonePush", "phoneSelfHosted", "phoneToken",
                                             "phoneFallback", "urgentAtDesk", "escalationDefault", "agenda", "ignoreAllDay",
-                                            "ignoreKeywords", "ignoredSeries", "allCalendars", "calendarAccess", "styleUpcoming",
+                                            "ignoreKeywords", "ignoredSeries", "askNewEvents", "agentDecides", "agentTool", "allCalendars", "calendarAccess", "styleUpcoming",
                                             "styleStarted", "styleUnanswered", "groupAlwaysExpanded", "menuBarBuiltIn",
                                             "menuBarExternal", "launchAtLogin", "alertAtStart", "alertEarly", "lateCatchUp",
                                             "dismissMinutes", "awayIdle", "urgentNear", "headsUp", "travelLead", "calendarsOn",
