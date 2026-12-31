@@ -117,12 +117,14 @@ private struct MenuContent: View {
                         Menu {
                             Button("Alert") { store.newEvents.choose(item.id, .alert) }
                             Button("Ignore") { store.newEvents.choose(item.id, .ignore) }
+                            Menu("Snooze") { snoozeNewEvent(item.id) }
                         } label: { Text(verbatim: "\(item.event.title), \(NewEventPanel.when(item.event))") }
                     case .told(let action, let reason):
                         Menu {
                             if !reason.isEmpty { Text(verbatim: reason) }
                             Button(action == .alert ? "Ignore Instead" : "Alert Instead") { store.newEvents.choose(item.id, action == .alert ? .ignore : .alert) }
                             Button("OK") { store.newEvents.close([item.id]) }
+                            Menu("Snooze") { snoozeNewEvent(item.id) }
                         } label: { Text(verbatim: "\(action == .alert ? "Will alert" : "Ignored"): \(item.event.title)") }
                     }
                 }
@@ -189,7 +191,8 @@ private struct MenuContent: View {
             Button("Phone Push Failed — Check Settings…") { SettingsWindow.shared.show() }
         }
         Divider()
-        Button(Updates.menuTitle) { Updates.check() }
+        Button(Updates.menuTitle) { Updates.menuAction() }
+            .disabled(!Updates.notice.canCheck)
         Button("Settings…") { SettingsWindow.shared.show() }.keyboardShortcut(",")
         Button("Edit Config File…") { NSWorkspace.shared.open(Store.configURL) }
         Divider()
@@ -227,5 +230,11 @@ private struct MenuContent: View {
             Button("Support on Ko-fi ☕") { NSWorkspace.shared.open(AboutInfo.kofi) }
         }
         Button("Quit MeetAlert") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+
+    private func snoozeNewEvent(_ id: String) -> some View {
+        ForEach(NewEvents.snoozeChoices, id: \.0) { title, seconds in
+            Button(title) { store.newEvents.snooze(id, seconds: seconds) }
+        }
     }
 }

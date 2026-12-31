@@ -34,7 +34,7 @@ enum GuideApp {
     static let tour: [GuidePage] = [
         GuidePage(tour: "alerts", introduced: "1.15.0", updated: "1.16.0", changed: "Several alerts at once now arrive as one group; click a meeting to open it",
                   title: "Alerts that wait for you",
-                  text: "Before each meeting an alert appears at the top of the screen until you answer it. Point at it or click it, then Join, Snooze 5 Min or Dismiss. Several at once arrive as one group: click a meeting to open it.",
+                  text: "Before each meeting an alert appears at the top of the screen until you answer it. Drag to move it or click to open it, then Join, Snooze 5 Min or Dismiss. Several alerts at once arrive as one group.",
                   picture: "An open alert for Design review starting in 3 minutes, with Join, Snooze 5 Min and Dismiss.", art: .alert),
         GuidePage(tour: "alert-style", introduced: "1.15.0",
                   title: "Choose how alerts look",
@@ -54,7 +54,7 @@ enum GuideApp {
                   picture: "Calendars with Work, Personal and Team events on and Birthdays off, plus ignore keywords.", art: .calendars),
         GuidePage(tour: "new-events", introduced: "NEXT",
                   title: "Decide when a new event arrives",
-                  text: "Settings › Ignore › Ask about new events shows a small pop-up for each event that is new in your calendar: Alert or Ignore. No answer means it alerts. Your own Claude or Codex can decide for you, by rules you write.",
+                  text: "Turn on Ask about new events in Settings › Ignore. Choose Alert, Ignore, or Snooze when a new event comes in. Your own Claude or Codex can decide by rules you write.",
                   picture: "A pop-up asks about the new event Design review, with Alert and Ignore; another says that Focus time is ignored and why, with Alert Instead.", art: .newEvents),
     ]
 
@@ -95,6 +95,14 @@ enum GuideApp {
                   text: "Turn on Settings › Ignore › Ask about new events and a small pop-up asks about each new event. Or let your own Claude or Codex decide by your rules: it tells you what it chose, and one click turns it around.",
                   picture: "A pop-up asks about the new event Design review, with Alert and Ignore; another says that Focus time is ignored and why, with Alert Instead.",
                   art: .newEvents, guide: "new-events"),
+        GuidePage(news: "update-choice", introduced: "NEXT",
+                  title: "Choose when to hear about updates",
+                  text: "In Settings › Alerts › Updates, choose Right away, Once a week, Quietly, or Never check. You can still check any time with Check for Updates.",
+                  picture: "The Updates settings with Quietly selected and a new version ready.", art: .updates),
+        GuidePage(news: "move-and-snooze", introduced: "NEXT",
+                  title: "Move and snooze alerts",
+                  text: "Drag a meeting or new-event pop-up to move it. In a new-event pop-up, choose Snooze to see it again in 15 minutes, 1 hour, or 4 hours if it still needs your attention.",
+                  picture: "A new event with Alert, Ignore and Snooze.", art: .newEvents, guide: "new-events"),
         GuidePage(news: "fixes", introduced: "1.20.0", updated: "1.22.2", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
                   text: "A report or a request you typed but did not send is back when you open its window again, also after a quit, an update or a crash.",
@@ -104,7 +112,7 @@ enum GuideApp {
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case alert, ladder, phone, menuBar, calendars, styles, ladderSettings, group, newEvents }
+enum GuideArt: CaseIterable { case updates, alert, ladder, phone, menuBar, calendars, styles, ladderSettings, group, newEvents }
 
 /// One page's picture: the app's own views with made-up, fixed data (stable renders), inert, fits 512 × 250.
 struct GuidePicture: View {
@@ -113,6 +121,10 @@ struct GuidePicture: View {
     var body: some View {
         Group {
             switch art {
+            case .updates:
+                UpdateSettingsRows(choice: .constant(.quiet), quietPopUp: .constant(false), automaticInstall: false,
+                                   version: "2.7.0", canCheck: true, showWhatsNew: {}, check: {})
+                    .frame(width: 440)
             case .alert:  // the default Island: as it first appears, then open
                 VStack(spacing: 14) { Self.alert(.upcoming, scale: 0.86, open: false); Self.alert(.upcoming, scale: 0.86) }
             case .ladder: ladder

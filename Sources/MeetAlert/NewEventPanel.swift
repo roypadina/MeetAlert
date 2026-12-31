@@ -7,7 +7,9 @@ import SwiftUI
 @MainActor
 final class NewEventPanel {
     private let events: NewEvents
-    private var panel: NSPanel?
+    private var panel: PopupMovePanel?
+    private var screen: NSScreen?
+    private var screenObserver: NSObjectProtocol?
     private var timer: Timer?
     private var shown: Set<String> = []
     private var left = 0  // seconds on screen that remain; stands still under the pointer and while nobody is there
@@ -24,9 +26,9 @@ final class NewEventPanel {
         let host: PDFirstMouseHostingView<AnyView>
         if let panel { host = panel.contentView as! PDFirstMouseHostingView<AnyView> } else {
             let mouse = NSEvent.mouseLocation
-            guard let screen = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame else { return }
-            let most = PDNoticeStyle.group.windowSize, size = CGSize(width: most.width, height: min(most.height, screen.height - 24))
-            let p = NSPanel(contentRect: NSRect(x: screen.maxX - size.width + 12, y: screen.maxY - size.height - 12, width: size.width, height: size.height),
+            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+            self.screen = screen
+            let p = PopupMovePanel(contentRect: Self.frame(in: screen.visibleFrame),
                             styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
             p.isReleasedWhenClosed = false
             p.level = .floating  // under a meeting alert
@@ -38,14 +40,26 @@ final class NewEventPanel {
             host = PDFirstMouseHostingView(rootView: AnyView(EmptyView()))
             host.sizingOptions = []  // the window keeps its size, the card opens inside it
             p.contentView = host
-            block.room = size.height - PDNoticeStyle.group.inset
+            let move = PopupMove()
+            p.popupMove = move
+            move.attach(to: p, card: { _ in Self.card }, onDragChange: { [weak self] dragging in
+                if !dragging, let self, isShowing { show(events.visibleItems) }
+            })
             panel = p
+            screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                                    object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.isShowing else { return }
+                    self.show(self.events.visibleItems)
+                }
+            }
             p.orderFrontRegardless()
             floats.attach(p) { [weak self] in self?.overMenu = $0 }
             timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
             // VoiceOver doesn't notice a window that is never key.
             AccessibilityNotification.Announcement(items.count == 1 ? Self.notice(items[0], events).spoken : "\(items.count) new events. They are in the MeetAlert menu.").post()
         }
+        layout()
         let page = Self.page(items, events, block: block)
         left = Self.seconds(left: left, page, shown: shown)
         shown = Set(page.map(\.id))
@@ -59,9 +73,33 @@ final class NewEventPanel {
         (left, overCard, overMenu, shown) = (0, false, false, [])
         guard let p = panel else { return }
         panel = nil
+        p.popupMove?.detach()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
+        screen = nil
         floats.detach(p)
         p.contentView = nil  // a hidden panel keeps rendering otherwise
         p.close()
+    }
+
+    private static let card = PopupMove.Card(width: PDNoticeStyle.width, leftInset: PDNoticeStyle.group.inset)
+
+    private static func frame(in visible: NSRect) -> NSRect {
+        let most = PDNoticeStyle.group.windowSize
+        let size = CGSize(width: most.width, height: min(most.height, visible.height - 24))
+        return NSRect(x: visible.maxX - size.width + 12, y: visible.maxY - size.height - 12,
+                      width: size.width, height: size.height)
+    }
+
+    private func layout() {
+        guard let panel, let move = panel.popupMove,
+              let screen = NSScreen.screens.first(where: { $0 == self.screen }) ?? NSScreen.main else { return }
+        let fallback = Self.frame(in: screen.visibleFrame)
+        let inset = PDNoticeStyle.group.inset
+        let room = min(fallback.height - inset, move.roomBelow(fallback.height - inset, card: Self.card, bottomMargin: 12))
+        if block.room != room { block.room = room }
+        let frame = move.placed(fallback, card: Self.card)
+        if frame != panel.frame { move.setFrame(frame, on: panel) }
     }
 
     /// Time to read what is new in it. Drawn again without anything new, as every tick does, its time runs on.
@@ -83,10 +121,11 @@ final class NewEventPanel {
     static func someoneIsThere(idle: TimeInterval, locked: Bool) -> Bool { idle < 10 && !locked }
 
     private func tick() {
+        guard panel?.popupMove?.isDragging != true else { return }
         if SupportPanel.micInUse() { return hide() }
         guard !overCard, !overMenu, Self.someoneIsThere(idle: SupportPanel.idleSeconds(), locked: isScreenLocked() || isSwitchedOut()) else { return }
         left -= 1
-        if left <= 0 { events.close(Self.drawn(events.items, events, block: block, shown: shown)) }
+        if left <= 0 { events.close(Self.drawn(events.visibleItems, events, block: block, shown: shown)) }
     }
 
     /// The second click of a double-click: a row goes with the first one, and the next row's button is under the pointer by then.
@@ -136,6 +175,10 @@ final class NewEventPanel {
             if inGroup { n.who = [when(event), reason].filter { !$0.isEmpty }.joined(separator: " · ") }  // a closed row has no place line
             n.primary = action == .alert ? button("Ignore Instead", .ignore, short: "Ignore") : button("Alert Instead", .alert, short: "Alert")
         }
+        n.actions.append(PDNoticeAction("Snooze", display: .title, tip: "Show this event again later",
+                                        menu: NewEvents.snoozeChoices.map { title, seconds in
+            PDMenuItem(title) { events.snooze(item.id, seconds: seconds) }
+        }))
         n.id = item.id
         n.headline = title
         n.title = inGroup ? title : nil

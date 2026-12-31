@@ -3,37 +3,69 @@ import Sparkle
 
 /// Sparkle updater: feed URL + public key come from Info.plist.
 @MainActor enum Updates {
-    static let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: presenter, userDriverDelegate: presenter)
-    static func check() { controller.checkForUpdates(nil) }
-    /// Version of an update Sparkle found that is not installed yet; nil when none is known.
-    static var availableVersion: String? { Info.shared.version }
-    /// Observable so the SwiftUI menu re-renders when an update is found (statics aren't tracked).
-    @MainActor @Observable final class Info {
-        static let shared = Info()
-        var version: String?
+    static let notice = UpdateNotice(
+        name: GuideApp.name, theme: GuideApp.theme,
+        isBusy: {
+            let store = SettingsWindow.shared.store
+            return GuideApp.isBusy || GuideWindow.isShowing || store?.showingAlerts.isEmpty == false
+                || store?.newEvents.isShowing() == true || FeedbackCardPanel.isShowing
+        },
+        makeWay: { SupportPanel.respond(.snooze); SupportPanel.close() },
+        userCheck: { $0.checkForUpdates() }
+    )
+    static let controller: SPUStandardUpdaterController = {
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: presenter, userDriverDelegate: presenter)
+        notice.bind(controller.updater)
+        return controller
+    }()
+    static func check() { notice.checkForUpdates() }
+    static func menuAction() {
+        if notice.offeredVersion != nil { notice.showWhatsNew() } else { check() }
     }
-    /// Title for the status-item menu: offers a found update, else a manual check.
-    static var menuTitle: String { availableVersion.map { "Install Update \($0)…" } ?? "Check for Updates…" }
-    private static let presenter = Presenter()
+    static var menuTitle: String { notice.offeredVersion.map { "Install Update \($0)…" } ?? "Check for Updates…" }
+    private static let presenter = Presenter(notice: notice)
 
-    /// Remembers a found update for the menu, and gives the menu-bar-only app a Dock icon + front
-    /// window while an update alert is up (it would open behind other windows otherwise).
     private final class Presenter: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
-        // Sparkle calls these on the main thread; its header just doesn't say so to Swift.
-        func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-            let version = item.displayVersionString
-            MainActor.assumeIsolated { Info.shared.version = version }
+        private let notice: UpdateNotice
+
+        init(notice: UpdateNotice) { self.notice = notice }
+
+        @MainActor
+        func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
+            try notice.updater(updater, shouldProceedWithUpdate: item, updateCheck: updateCheck)
         }
 
-        func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) {
-            MainActor.assumeIsolated { Info.shared.version = nil }
+        @MainActor
+        func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+            notice.updaterDidNotFindUpdate(updater, error: error)
+        }
+
+        @MainActor
+        func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+            notice.updater(updater, didFinishUpdateCycleFor: updateCheck, error: error)
+        }
+
+        @MainActor
+        func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
+            notice.updater(updater, userDidMake: choice, forUpdate: item, state: state)
+        }
+
+        nonisolated func standardUserDriverWillShowReleaseNotesText(_ original: NSAttributedString, forUpdate item: SUAppcastItem,
+                                                                   withBundleDisplayVersion installed: String,
+                                                                   bundleVersion: String) -> NSAttributedString? {
+            notice.standardUserDriverWillShowReleaseNotesText(original, forUpdate: item, withBundleDisplayVersion: installed,
+                                                              bundleVersion: bundleVersion)
         }
 
         var supportsGentleScheduledUpdateReminders: Bool { true }
 
         func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
             let userInitiated = state.userInitiated
+            guard handleShowingUpdate else { return }
             MainActor.assumeIsolated {
+                notice.standardUserDriverWillHandleShowingUpdate(handleShowingUpdate, forUpdate: update, state: state)
+                SupportPanel.respond(.snooze)
+                SupportPanel.close()
                 NSApp.setActivationPolicy(.regular)
                 // A "Check for Updates…" click forces it and guards the hand-back after the .regular switch (macOS 14+); scheduled reminders never steal focus.
                 if userInitiated { NSApp.activate(ignoringOtherApps: true); AccessoryWindows.shared.keepFront(nil) } else { NSApp.activate() }

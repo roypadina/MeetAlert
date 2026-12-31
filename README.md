@@ -73,7 +73,7 @@ brew install --cask roypadina/tap/meetalert
 - Per-calendar checklist, all-day filtering, and keyword-based ignore list.
 - **Asks about new events** (off by default) — when an event is new in your calendar, a small pop-up asks: Alert or Ignore. Or your own Claude or Codex decides by rules you write, and the pop-up tells you what it chose. See [New events](#new-events).
 - Menu-bar countdown to your next meeting (or time left in the one you're in), with the icon itself carrying the state — plain calendar when nothing's close, a clock inside 2 hours, a badged clock inside 3 minutes, a filled clock while a meeting runs, a warning triangle if something needs attention. Short on space? **Settings → Menu Bar** trims the text to the time only, or to a minimal countdown (`12m`, `1h`) — with one choice for the built-in display alone and another for when an external display is connected. Opens at login if you choose, and re-scans immediately on wake. A **Current Alert** section in the menu has Join / Snooze / Dismiss, VoiceOver announces each alert, and `meetalert://settings|snooze|dismiss` is there for Shortcuts and Raycast.
-- Signed with my own certificate, not notarized by Apple. Network calls: the ntfy push you configure, the update check, one anonymous usage report a day (you can turn it off; see [Privacy](#privacy)), and a bug report or feature request when you send one. If you let an agent decide about new events, that tool talks to its own company (see [Privacy](#privacy)). MeetAlert asks once (on its second launch) whether to check for updates automatically; with your yes it checks once a day by downloading the release feed from GitHub, which sends nothing about you.
+- Signed with my own certificate, not notarized by Apple. Network calls: the ntfy push you configure, the update check, one anonymous usage report a day (you can turn it off; see [Privacy](#privacy)), and a bug report or feature request when you send one. If you let an agent decide about new events, that tool talks to its own company (see [Privacy](#privacy)). Update checks download the public release feed from GitHub.
 
 ## Install
 
@@ -102,15 +102,12 @@ without it. A **Welcome** window then offers to **open MeetAlert at login** (you
 any time in Settings → Alerts, or in **System Settings → General → Login Items & Extensions**);
 MeetAlert never adds itself silently. Reopen the Welcome window any time from **Welcome Guide…** in the
 status menu. **MeetAlert Guide** in the same menu is a short illustrated tour (alerts, alert styles,
-phone, menu bar, calendars), and **What's New in MeetAlert** shows what changed after an update
-(turn that off in Settings → Menu Bar → Guide). See the
+phone, menu bar, calendars), and **What's New in MeetAlert** shows changes since the last version you saw. See the
 [Installation wiki page](https://github.com/roypadina/MeetAlert/wiki/Installation).
 
 ### Updating
 
-MeetAlert asks once whether to check for updates automatically; with your yes it checks once a day and asks before
-installing a new version (**Check for Updates…** in the About window checks now). An in-app update needs no `xattr`
-step and keeps the Calendar grant. Homebrew users can also run `brew upgrade --cask meetalert`.
+In **Settings → Alerts → Updates**, pick **Right away**, **Once a week**, **Quietly**, or **Never check**. **Check for Updates…** checks now. An in-app update needs no `xattr` step and keeps the Calendar grant. Homebrew users can also run `brew upgrade --cask meetalert`.
 
 ### Build from source
 
@@ -227,7 +224,7 @@ at the same time: two or more alerts arrive as **one group** at the top centre o
 header (**3 meetings**) and one row per meeting, newest first (at most five, then **+N more**). Each
 row shows the meeting's title, its state and time, **Join** when there is a link, and a ✕ to dismiss it.
 Click a row to open it in place with the rest of its actions; the group grows downward and nothing
-else moves, and pointing at it never opens or moves anything. A meeting that has started or gone
+else moves. Drag the group to move it. A meeting that has started or gone
 unanswered is always open. **Settings → Alert Style → Alerts in a group** picks **Click to expand**
 (the default) or **Always expanded**. The header has **Dismiss All** (it clears every row, also those under **+N more**), and every row has its own ✕ that works without opening the row. A single alert keeps its own style.
 
@@ -323,7 +320,8 @@ exact key format if you ever need to hand-edit it (e.g. to un-ignore something).
 ## New events
 
 Off by default. **Settings → Ignore → Ask about new events** shows a small pop-up when an event is new in your calendar,
-with **Alert** and **Ignore**.
+with **Alert**, **Ignore**, and **Snooze**. Drag a meeting or new-event pop-up to move it.
+Choose **Snooze** to see the new-event pop-up again in 15 minutes, 1 hour, or 4 hours if the event still needs an answer or has an unread decision.
 
 - **No answer means it alerts as usual.** The pop-up never takes the keyboard, waits while you type, are on a call or have
   an alert open, and is also in the menu under **New Events**.
@@ -425,7 +423,7 @@ Tipped on [Ko-fi](https://ko-fi.com/roypadina)? Add your Ko-fi name to the reque
 - a random ID made on your Mac (not tied to you, your Mac or your Apple ID), the day, the app version and build, the macOS major version (for example 27), Apple Silicon or Intel, and your language;
 - how long ago MeetAlert was installed, in ranges (0, 1, 2–7, 8–30, 31–90, 91+ days);
 - which of my other apps are installed on this Mac: only their names, checked against a fixed list of my apps (for example MeetAlert or PullPing);
-- how MeetAlert was installed (Homebrew, downloaded into Applications, or elsewhere; found from Homebrew's folder names and links, no file is read) and its update settings (automatic checks on, off or not asked yet, automatic install on/off, whether you skipped a version);
+- how MeetAlert was installed (Homebrew, downloaded into Applications, or elsewhere; found from Homebrew's folder names and links, no file is read) and your update choice, whether automatic installation is on, and whether you skipped a version;
 - which features are on: booleans, choices and count ranges (0, 1–2, 3–5, 6–10, 11+), such as phone push on/off, how many ignore keywords, the alert style per case, the menu-bar mode, which alert times are set (at start, early) and whether each timing setting is the default or changed ([the full list](Sources/MeetAlert/Store.swift), `usageSettings()`);
 - counts since the last report: launches, launches after a run that did not quit normally (a crash, force quit or power loss), Settings, the Guide and What's New opened by you, alerts shown, answered and snoozed on Mac or phone, auto-dismissed, phone pushes, escalations and failures, and which button you chose on the feedback and Ko-fi cards.
 

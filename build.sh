@@ -6,6 +6,7 @@ BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
 APP=build/MeetAlert.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/Info.plist"
+cp CHANGELOG.md "$APP/Contents/Resources/"
 # Relay for Report a Bug + usage data: release builds only, never committed, so forks and source builds post nowhere.
 if [ -n "${FEEDBACK_ENDPOINT:-}" ]; then
   case "$FEEDBACK_ENDPOINT" in https://*) ;; *) echo "FEEDBACK_ENDPOINT must start with https://" >&2; exit 1;; esac
@@ -53,8 +54,8 @@ if [ -n "${RELEASE:-}" ]; then
     VER=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)
     D=$(mktemp -d)
     cp build/MeetAlert.zip "$D/"
-    # This version's CHANGELOG section becomes the update prompt's release notes.
-    awk -v v="## [$VER]" 'index($0, v) == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > "$D/MeetAlert.md"
+    # Sparkle needs this release and every older release to show changes across skipped updates.
+    awk -v v="## [$VER]" '($0 == v || index($0, v " - ") == 1) {f=1} f' CHANGELOG.md > "$D/MeetAlert.md"
     rm -f build/appcast.xml  # generate_appcast merges into an existing file
     "$SPARKLE/generate_appcast" --embed-release-notes \
       --download-url-prefix "https://github.com/roypadina/MeetAlert/releases/download/v$VER/" \

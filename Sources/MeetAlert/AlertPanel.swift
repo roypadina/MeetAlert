@@ -6,7 +6,7 @@ import SwiftUI
 /// click make it key WITHOUT calling makeKey/makeKeyAndOrderFront ourselves — no focus stealing, no
 /// activating the app. Key keeps a compact panel open and holds a restyle. The alert has no keyboard
 /// shortcuts (Roy): the menu-bar menu's Current Alert items are the keyboard path.
-private final class KeyablePanel: NSPanel {
+private final class KeyablePanel: PopupMovePanel {
     override var canBecomeKey: Bool { true }
 }
 
@@ -23,6 +23,7 @@ private final class KeyablePanel: NSPanel {
     // shortcut: an open panel keeps the style map it opened with; a Settings change applies to the next alert.
     @ObservationIgnored var styles: [Store.AlertState: Store.AlertStyle] = [:] { didSet { update(pinned: false) } }
     @ObservationIgnored var onPinnedChange: () -> Void = {}  // open state or pointer changed: a block row's height, a held swap
+    var dragging = false { didSet { if dragging != oldValue { update(pinned: true) } } }
     @ObservationIgnored var onStyleChange: () -> Void = {}   // panel size/shadow must follow the new style
 
     /// The style on screen. It follows the state's style, except while the pointer is over the panel or it is
@@ -37,7 +38,7 @@ private final class KeyablePanel: NSPanel {
 
     private func update(pinned: Bool) {
         let target = Self.resolve(styles, started: started, escalated: escalated)
-        if target != style, !(pointerInside || isKey) {
+        if target != style, !(pointerInside || isKey || dragging) {
             style = target
             onStyleChange()
         } else if pinned {
@@ -100,6 +101,7 @@ enum AlertPanel {
 
     private static var items: [Item] = []  // arrival order
     private static var window: Window?
+    private static var move = PopupMove()
     private static var presenting = false  // closeWindow() resets pointer flags, whose callbacks land back in refresh()
     /// The block's rows as they were when the pointer came in: rows never move under it (see `blockRows()`).
     private static var heldRows: [PopupRow]?
@@ -246,7 +248,7 @@ enum AlertPanel {
         presenting = true
         defer { presenting = false }
         // Its display went away (undocked): open again on a screen that is there.
-        if let window, !NSScreen.screens.contains(window.screen) { closeWindow() }
+        if let window, !NSScreen.screens.contains(window.screen), !move.isDragging { closeWindow() }
         let current = window?.shows
         var held = false, alive = true
         switch current {
@@ -258,7 +260,9 @@ enum AlertPanel {
         case nil: break
         }
         let wanted = presentation(for: items.map(\.key))
-        if next(current: current, wanted: wanted, held: held, alive: alive) != wanted {
+        if move.isDragging {
+            held = true
+        } else if next(current: current, wanted: wanted, held: held, alive: alive) != wanted {
             held = mayHold(&swapWaitingSince)  // a swap waits under the pointer, not for ever
         } else {
             swapWaitingSince = nil
@@ -271,7 +275,8 @@ enum AlertPanel {
         let screen = window?.screen ?? screenUnderMouse()  // a swap stays on the window's display
         swapWaitingSince = nil
         closeWindow()
-        guard let target, let screen else { return }
+        guard let target else { move = PopupMove(); return }
+        guard let screen else { return }
         open(target, on: screen)
     }
 
@@ -284,7 +289,8 @@ enum AlertPanel {
         case .single(let key):
             guard let item = items.first(where: { $0.key == key }) else { return }
             // Same panel (key state survives), new size at once. No announcement.
-            window.panel.setFrame(singleFrame(item, on: window.screen), display: true)
+            let fallback = singleFrame(item, on: window.screen)
+            move.setFrame(placed(fallback, style: item.state.style, move: move), on: window.panel)
         case .block: layoutBlock(animated: true)
         }
     }
@@ -296,7 +302,7 @@ enum AlertPanel {
                 MainActor.assumeIsolated { refresh() }
             }
         }
-        let panel: NSPanel
+        let panel: KeyablePanel
         let final: NSRect
         var observers: [NSObjectProtocol] = []
         let floats = PDFloatPanels(theme: Theme.look)  // the buttons' tooltips: the system shows none in a window that is not key
@@ -313,30 +319,37 @@ enum AlertPanel {
                     MainActor.assumeIsolated { state?.isKey = note.name == NSWindow.didBecomeKeyNotification }
                 }
             }
-            final = singleFrame(item, on: screen)
+            move.attach(to: panel, card: { _ in card(for: item.state.style) }, onDragChange: { dragging in
+                item.state.dragging = dragging
+            })
+            final = placed(singleFrame(item, on: screen), style: item.state.style, move: move)
         case .block:
             panel = makePanel(shadow: true)
             panel.contentView = NSHostingView(rootView: blockView(floats.floats))
-            block.room = screen.visibleFrame.height - 2 * PopupBlockLayout.margin
-            final = PopupBlockLayout.frame(height: blockHeight(), in: screen.visibleFrame)
+            move.attach(to: panel, card: { _ in blockCard }, onDragChange: { dragging in
+                if !dragging { refresh() }
+            })
+            final = blockFrame(on: screen)
         }
+        panel.popupMove = move
         window = Window(panel: panel, shows: presentation, screen: screen, floats: floats, observers: observers)
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.alphaValue = 0
-        panel.setFrame(reduce ? final : final.offsetBy(dx: 0, dy: 14), display: false)
+        panel.setFrame(reduce || move.hasPlacement ? final : final.offsetBy(dx: 0, dy: 14), display: false)
         panel.orderFrontRegardless()
         floats.attach(panel)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = reduce ? 0.12 : 0.28
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
-            panel.animator().setFrame(final, display: true)
+            move.setFrame(final, on: panel, animated: !reduce)
         }
     }
 
     private static func closeWindow() {
         guard let old = window else { return }
         window = nil
+        move.detach()
         old.observers.forEach(NotificationCenter.default.removeObserver)
         // Its alerts may show again elsewhere (a row of the block, or alone): nothing of this window holds them.
         for item in items {
@@ -364,13 +377,13 @@ enum AlertPanel {
             return PopupRow(id: $0.key, urgent: urgent, dismiss: $0.actions.onDismiss,
                             closedExtra: card.extraRowHeight(open: false, folds: folds), openExtra: card.extraRowHeight(open: true, folds: folds))
         }
-        guard block.pointerInside else {
+        guard block.pointerInside || move.isDragging else {
             heldRows = nil
             rowsWaitingSince = nil
             return live
         }
         let held = rowsUnderPointer(live: live, held: heldRows ?? live)
-        if held == live || !mayHold(&rowsWaitingSince) {
+        if held == live || (!move.isDragging && !mayHold(&rowsWaitingSince)) {
             heldRows = live
             rowsWaitingSince = nil
             return live
@@ -402,18 +415,36 @@ enum AlertPanel {
     /// The block's height follows its rows, its top edge fixed (instant under Reduce Motion).
     private static func layoutBlock(animated: Bool) {
         guard let window, window.shows == .block else { return }
-        let frame = PopupBlockLayout.frame(height: blockHeight(), in: window.screen.visibleFrame)
+        let frame = blockFrame(on: window.screen)
         guard frame != window.panel.frame else { return }
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let panel = window.panel
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = animated && !reduce ? 0.2 : 0
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().setFrame(frame, display: true)
+            move.setFrame(frame, on: panel, animated: animated && !reduce)
         }, completionHandler: { panel.invalidateShadow() })
     }
 
-    private static func makePanel(shadow: Bool) -> NSPanel {
+    private static let blockCard = PopupMove.Card(width: PopupBlockLayout.width)
+
+    private static func blockFrame(on screen: NSScreen) -> NSRect {
+        let visible = screen.visibleFrame
+        let margin = PopupBlockLayout.margin
+        let room = move.roomBelow(visible.height - 2 * margin, card: blockCard, bottomMargin: margin)
+        if block.room != room { block.room = room }
+        return placed(PopupBlockLayout.frame(height: blockHeight(), in: visible), style: nil, move: move)
+    }
+
+    static func placed(_ frame: NSRect, style: Store.AlertStyle?, move: PopupMove) -> NSRect {
+        move.placed(frame, card: style.map(card(for:)) ?? blockCard)
+    }
+
+    static func card(for style: Store.AlertStyle) -> PopupMove.Card {
+        PopupMove.Card(width: style.expanded.width, leftInset: Store.AlertStyle.inset, topInset: style.topInset)
+    }
+
+    private static func makePanel(shadow: Bool) -> KeyablePanel {
         let panel = KeyablePanel(
             contentRect: NSRect(origin: .zero, size: CGSize(width: 100, height: 100)),
             styleMask: [.nonactivatingPanel, .borderless],

@@ -7,7 +7,7 @@ import SwiftUI
 
 @MainActor
 enum FeedbackCardPanel {
-    private static var panel: NSPanel?
+    private static var panel: TopRightCardPanel?
     private static var onAnswer: ((FeedbackPromptState.Answer) -> Void)?
     private static var onClosed: (() -> Void)?
     static var isShowing: Bool { panel != nil }
@@ -20,7 +20,7 @@ enum FeedbackCardPanel {
         guard panel == nil else { return }
         let location = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(location) }) ?? NSScreen.main else { return onClosed() }
-        let p = NSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        let p = TopRightCardPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         p.isReleasedWhenClosed = false
         p.isFloatingPanel = true
         p.level = .floating
@@ -31,9 +31,7 @@ enum FeedbackCardPanel {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let host = NSHostingView(rootView: FeedbackCardView(appName: appName, accent: accent, onAccent: onAccent, hasRelay: hasRelay))
         p.contentView = host
-        let size = host.fittingSize
-        let visible = screen.visibleFrame
-        p.setFrame(NSRect(x: visible.maxX - size.width, y: visible.maxY - size.height, width: size.width, height: size.height), display: false)
+        p.place(on: screen, size: host.fittingSize, insets: FeedbackCardView.insets)
         p.alphaValue = 0
         p.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.2; p.animator().alphaValue = 1 }
@@ -44,9 +42,12 @@ enum FeedbackCardPanel {
             "\(appName): found a bug or missing a feature? Report it from the \(appName) menu."
         ).post()
         Task {
-            for _ in 0..<20 {
+            var ticks = 0
+            while ticks < 20 {
                 try? await Task.sleep(for: .seconds(15))
                 guard panel === p else { return }
+                guard p.popupMove?.isDragging != true else { continue }
+                ticks += 1
                 if giveUp() { break }
             }
             respond(.notNow)
@@ -63,6 +64,7 @@ enum FeedbackCardPanel {
     static func close() {
         guard let p = panel else { return }
         panel = nil
+        p.popupMove?.detach()
         onAnswer = nil
         let closed = onClosed
         onClosed = nil

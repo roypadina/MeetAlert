@@ -81,6 +81,39 @@ final class NewEventsTests: XCTestCase {
         XCTAssertTrue(events.items.isEmpty, "a moved and renamed event is not new")
     }
 
+    func testSnoozedNewEventReturnsAtItsDeadlineWithoutAChoice() {
+        let events = make()
+        appear(events, [event("a", "Design review"), event("b", "Planning", inHours: 72)])
+        let id = event("a", "Design review").id
+        let now = Date()
+
+        events.snooze(id, seconds: 900, now: now)
+        XCTAssertEqual(shown.last?.map(\.event.title), ["Planning"])
+        XCTAssertTrue(events.items.contains { $0.id == id })
+        XCTAssertTrue(events.recent.isEmpty)
+
+        events.step(now: now.addingTimeInterval(899))
+        XCTAssertEqual(shown.last?.map(\.event.title), ["Planning"])
+        events.step(now: now.addingTimeInterval(900))
+        XCTAssertEqual(shown.last?.map(\.id), events.items.map(\.id))
+        XCTAssertTrue(choices.isEmpty)
+    }
+
+    func testSnoozedNewEventDoesNotReturnIfDeletedOrTooLate() {
+        let events = make()
+        let deleted = event("a", "Design review")
+        let soon = event("b", "Planning", inHours: 1)
+        appear(events, [deleted, soon])
+        let now = Date()
+        events.snooze(deleted.id, seconds: 3_600, now: now)
+        events.snooze(soon.id, seconds: 3_600, now: now)
+        scan(events, [soon], at: now.addingTimeInterval(50))
+        events.step(now: now.addingTimeInterval(3_600))
+        XCTAssertEqual(shown.last, [])
+        XCTAssertTrue(events.items.isEmpty)
+        XCTAssertTrue(events.recent.isEmpty)
+    }
+
     func testNoAnswerAlerts() {
         let events = make()
         appear(events, [event("b", "Design review")])

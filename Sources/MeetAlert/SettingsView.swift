@@ -157,6 +157,7 @@ struct AlertsTab: View {
                 stepperRow("Travel lead", "Extra early alert for meetings with a physical address. It never rings the phone when a later alert follows.",
                            value: $store.config.travelLeadMinutes, in: 10...120, step: 5, unit: " min")
             }
+            UpdateSettingsGroup(notice: Updates.notice)
             if !UsageData.endpoint().isEmpty {  // builds without a relay send nothing, so no switch either
                 PDGroup("Usage Data", caption: "Once a day: app version, macOS version, how the app was installed, its update settings, which features are on and counts such as alerts shown, launches and Settings opened, with a random ID that isn't tied to you or your Mac. Never meeting titles, calendars or ntfy topics. Turning this off deletes the ID.") {
                     PDToggle("Share anonymous usage data", isOn: $usageData)

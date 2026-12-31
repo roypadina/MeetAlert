@@ -30,6 +30,8 @@ import Observation
     private(set) var problem: AgentProblem?
     /// What stands in the tool's way before anything was asked: Settings looks when it opens, also while the agent is still off.
     private(set) var signIn: AgentProblem?
+    // shortcut: snoozes belong to this run, while the existing calendar and decision lists stay on disk.
+    @ObservationIgnored private var snoozedUntil: [String: Date] = [:]
     @ObservationIgnored private var pending: [String: Pending] = [:]  // new, neither asked nor decided yet
     @ObservationIgnored private var agentTask: Task<Void, Never>?
     @ObservationIgnored private var agentConfig: Store.Config?  // what the running call was started with
@@ -87,6 +89,8 @@ import Observation
         }
     }
 
+    var visibleItems: [Item] { items.filter { snoozedUntil[$0.id] == nil } }
+
     private var outdated: Bool { changed || scannedConfig.map { !Self.sameCalendar($0, config()) } ?? true }
 
     /// The same events come out of the calendar.
@@ -101,6 +105,9 @@ import Observation
         // Deleted, or ignored by a filter meanwhile.
         items.removeAll { $0.isAsk && fresh[$0.id] == nil }
         pending = pending.filter { fresh[$0.key] != nil }
+        let live = Set(events.lazy.filter { !$0.isFiltered && $0.end > now && calendars.contains($0.calendarId) }.map(\.id))
+        let gone = Set(items.filter { !$0.isAsk && snoozedUntil[$0.id] != nil && $0.event.ids.isDisjoint(with: live) }.map(\.id))
+        if !gone.isEmpty { log.decisions.removeAll { gone.contains($0.id) && !$0.told } }
         // Decided and not told yet: as it is now, or not at all when the decision fell.
         items = items.compactMap { item in
             guard case .told(let action, _) = item.kind else { return item }
@@ -125,6 +132,7 @@ import Observation
         dropCall()
         pending = [:]
         items = []
+        snoozedUntil = [:]
         var log = log
         log.forgetCalendars()
         log.decisions.removeAll { !$0.told }
@@ -154,32 +162,35 @@ import Observation
         guard config().askAboutNewEvents else { return }
         if let asked = agentConfig, !Self.sameAgent(asked, config()) { dropCall() }  // off, or another tool or rules: that answer is void
         // Too late to ask: it alerts, and is no longer new. A series may ask after this occurrence.
-        for event in pending.values.map(\.event) + items.filter({ $0.isAsk && !isShowing() }).map(\.event) where isSoon(event, now: now) {
+        for event in pending.values.map(\.event) + items.filter({ $0.isAsk && (!isShowing() || snoozedUntil[$0.id] != nil) }).map(\.event) where isSoon(event, now: now) {
             if !event.isRepeating { log.markSeen(event, now: now) }
             if !event.isRepeating || items.contains(where: { $0.id == event.id }) { pending[event.id] = nil }
             items.removeAll { $0.id == event.id && $0.isAsk }
         }
         // Decided, and nobody saw it in time: the same. A series keeps its decision for the next time.
-        if !isShowing() {
-            let late = Set(items.filter { !$0.isAsk && !$0.event.isRepeating && isSoon($0.event, now: now) }.map(\.id))
-            if !late.isEmpty {
-                log.decisions.removeAll { late.contains($0.id) }
-                items.removeAll { late.contains($0.id) }
-            }
+        let late = Set(items.filter {
+            !$0.isAsk && !$0.event.isRepeating && (!isShowing() || snoozedUntil[$0.id] != nil) && isSoon($0.event, now: now)
+        }.map(\.id))
+        if !late.isEmpty {
+            log.decisions.removeAll { late.contains($0.id) }
+            items.removeAll { late.contains($0.id) }
         }
+        let ids = Set(items.map(\.id))
+        let current = !outdated
+        snoozedUntil = snoozedUntil.filter { ids.contains($0.key) && (!current || $0.value > now) }
         let open = pending.values.filter { !isSoon($0.event, now: now) }
         if let newest = open.map(\.since).max(), let oldest = open.map(\.since).min(), agentTask == nil, !outdated,
            now >= newest.addingTimeInterval(Self.settle) || now >= oldest.addingTimeInterval(Self.longestWait) {
             let events = open.map(\.event).sorted { $0.start < $1.start }
             if config().agentDecides { ask(agent: events, now: now) } else { ask(user: events) }
         }
-        if isShowing() || (!items.isEmpty && agentTask == nil && free()) { present(items) }
+        if isShowing() || (!visibleItems.isEmpty && agentTask == nil && free()) { present(visibleItems) }
         scheduleRecheck(open: !open.isEmpty && !outdated)
     }
 
     /// The 30 s tick is slow for someone who types on and off: look again soon while something waits.
     private func scheduleRecheck(open: Bool) {
-        guard recheck == nil, !isShowing(), !items.isEmpty || open else { return }
+        guard recheck == nil, !snoozedUntil.isEmpty || (!isShowing() && (!items.isEmpty || open)) else { return }
         recheck = Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
             self?.recheck = nil
@@ -261,6 +272,15 @@ import Observation
         if let decision = log.decisions.first(where: { $0.id == id }) { onChoice(decision) }
     }
 
+    static let snoozeChoices = [("15 minutes", 15 * 60), ("1 hour", 60 * 60), ("4 hours", 4 * 60 * 60)]
+
+    func snooze(_ id: String, seconds: Int, now: Date = Date()) {
+        guard items.contains(where: { $0.id == id }) else { return }
+        snoozedUntil[id] = now.addingTimeInterval(TimeInterval(seconds))
+        if isShowing() { present(visibleItems) }
+        scheduleRecheck(open: false)
+    }
+
     /// Closed without an answer: a question alerts as always, a decision has been read.
     func close(_ ids: [String]) {
         let now = Date()
@@ -277,7 +297,8 @@ import Observation
 
     private func remove(_ ids: [String]) {
         items.removeAll { ids.contains($0.id) }
-        if isShowing() || items.isEmpty { present(items) }
+        for id in ids { snoozedUntil[id] = nil }
+        if isShowing() || items.isEmpty { present(visibleItems) }
     }
 
     /// For pictures and tests: a decision without a pop-up.

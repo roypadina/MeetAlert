@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Choose how often to hear about updates in Settings, and see changes from missed releases together in What’s New.
+- Drag meeting and new-event pop-ups. Snooze a new-event pop-up for 15 minutes, 1 hour, or 4 hours.
 - **MeetAlert can ask about new events.** Turn on Settings → Ignore → Ask about new events, and a small pop-up asks about each event that is new in your calendar: Alert or Ignore. No answer means it alerts as usual. A repeating meeting asks once, many new events come as one group, and moved or renamed events never ask.
 - **Or let your own agent decide.** With Let an agent decide, the Claude or Codex command line tool on your Mac answers by rules you write, and the pop-up tells you what it chose and why. One click turns it around, and nothing is silent before you have seen it there. If it isn't sure or can't answer, you are asked. Settings says exactly what is sent. Both are off until you turn them on.
 
