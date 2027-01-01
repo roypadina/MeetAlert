@@ -44,7 +44,8 @@ import Observation
     @ObservationIgnored private let history: NoticeHistory?
     @ObservationIgnored private var presentedNotices: Set<String> = []
     @ObservationIgnored private var returningNotices: Set<String> = []
-    private(set) var historyLive: [String: String]?  // the scan's events: id and basis
+    private(set) var historyLive: Set<String>?  // every id of the scan
+    private(set) var historyBasis: [String: String] = [:]  // of the next occurrence of what was asked or decided
     @ObservationIgnored private var historyCalendars: Set<String> = []
     private(set) var historyDrawnEventIDs: Set<String> = []
     private(set) var historyGroup = false
@@ -111,17 +112,23 @@ import Observation
     func scanned(_ events: [ScannedEvent], calendars: Set<String>, horizon: Date, now: Date = Date()) {
         guard config().askAboutNewEvents, !calendars.isEmpty else { return }
         if history != nil {
-            let live = Dictionary(events.lazy.filter { calendars.contains($0.calendarId) }.map { ($0.id, $0.basis) }, uniquingKeysWith: { a, _ in a })
+            let live = Set(events.lazy.filter { calendars.contains($0.calendarId) }.map(\.id))
             // One that has ended leaves the scan too: that is not "gone".
             let known = Dictionary((items.filter { $0.event.end > now }.map { ($0.id, $0.event.ids.union([$0.id])) }
                                     + log.decisions.filter { $0.end > now }.map { ($0.id, $0.ids.union([$0.id])) }),
                                    uniquingKeysWith: { a, b in a.union(b) })
             // Other calendars than last time: what is missing may only be unticked.
-            for (id, copies) in known where calendars == historyCalendars && copies.isDisjoint(with: live.keys) {
-                if historyLive.map({ !copies.isDisjoint(with: $0.keys) }) ?? presentedNotices.contains(id) {
+            for (id, copies) in known where calendars == historyCalendars && copies.isDisjoint(with: live) {
+                if historyLive.map({ !copies.isDisjoint(with: $0) }) ?? presentedNotices.contains(id) {
                     record(id, NoticeStep(at: now, what: .resolved, who: .app, code: "gone"))
                 }
             }
+            let ids = known.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+            var next: [String: ScannedEvent] = [:]
+            for event in events where ids.contains(event.id) && calendars.contains(event.calendarId) && event.end > now {
+                if next[event.id].map({ event.start < $0.start }) ?? true { next[event.id] = event }
+            }
+            historyBasis = known.compactMapValues { copies in copies.compactMap { next[$0] }.min { $0.start < $1.start }?.basis }
             (historyLive, historyCalendars) = (live, calendars)
         }
         let fresh = Dictionary(log.scan(events, calendars: calendars, now: now, horizon: horizon).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -133,6 +140,9 @@ import Observation
         pending = pending.filter { fresh[$0.key] != nil }
         let live = Set(events.lazy.filter { !$0.isFiltered && $0.end > now && calendars.contains($0.calendarId) }.map(\.id))
         let gone = Set(items.filter { !$0.isAsk && snoozedUntil[$0.id] != nil && $0.event.ids.isDisjoint(with: live) }.map(\.id))
+        for id in gone where events.contains(where: { $0.isFiltered && $0.id == id }) {
+            record(id, NoticeStep(at: now, what: .resolved, who: .app, code: "filtered"))
+        }
         if !gone.isEmpty { log.decisions.removeAll { gone.contains($0.id) && !$0.told } }
         // Decided and not told yet: as it is now, or not at all when the decision fell.
         items = items.compactMap { item in
@@ -368,10 +378,12 @@ import Observation
         if !historyDrawnEventIDs.isEmpty { historyDrawnEventIDs = [] }
     }
 
-    /// `basis`: a series that became something else keeps its old decision and its old times.
-    func historyHasCurrentEvent(_ id: String, copies: Set<String>, basis: String? = nil) -> Bool {
-        guard !outdated, let historyLive else { return false }
-        return copies.union([id]).contains { copy in historyLive[copy].map { basis == nil || $0 == basis } ?? false }
+    /// A series that became something else keeps its old decision and its old times: then its basis is another one.
+    func historyHasCurrentEvent(_ id: String, copies: Set<String>) -> Bool {
+        guard !outdated, let historyLive, !historyLive.isDisjoint(with: copies.union([id])) else { return false }
+        guard let decision = log.decisions.first(where: { $0.id == id }), decision.isRepeating,
+              let was = decision.basis, let now = historyBasis[id] else { return true }
+        return was == now
     }
 
     /// Its row was really seen in this run: an entry of an earlier run never answers what is only waiting now.

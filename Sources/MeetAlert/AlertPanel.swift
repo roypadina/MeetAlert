@@ -318,16 +318,20 @@ enum AlertPanel {
         }
     }
 
-    static func historyButtons(key: String, at now: Date) -> [AlertButton]? {
+    /// The alert keeps the meeting and the link it opened with; here both are as the calendar has them now.
+    static func historyButtons(key: String, meeting: Store.Meeting, join: (() -> Void)?, at now: Date) -> [AlertButton]? {
         guard drawn.keys.contains(key), let item = items.first(where: { $0.key == key }) else { return nil }
+        let own = item.actions
+        let actions = RowActions(onJoin: join, onSnooze1: own.onSnooze1, onSnooze5: own.onSnooze5, onSnoozeStart: own.onSnoozeStart,
+                                 onIgnore: own.onIgnore, onDismiss: own.onDismiss)
         let group = drawn.group, style = item.state.style
-        let buttons = MeetingAlertButtons.make(item.meeting, actions: item.actions, shortJoin: group || style != .hairline,
+        let buttons = MeetingAlertButtons.make(meeting, actions: actions, shortJoin: group || style != .hairline,
                                                group: group, now: now)
         if group, let row = displayedBlockRows.first(where: { $0.id == key }) {
             return block.isOpen(row) ? buttons.expanded(group: true) : Array(buttons.expanded(group: true).prefix(buttons.primary.id == "join" ? 2 : 1))
         }
         if style == .hairline || item.state.pointerInside || item.state.isKey || item.state.escalated
-            || item.meeting.start.timeIntervalSince(now) <= 60 {
+            || meeting.start.timeIntervalSince(now) <= 60 {
             return buttons.expanded(group: false)
         }
         if style == .island { return [buttons.primary] }

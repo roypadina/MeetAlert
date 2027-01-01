@@ -70,18 +70,14 @@ struct MeetingHistoryPage: View {
         }
         guard !store.isIgnored(m, in: list) else { return NoticeLive(why: "You ignored it.") }
 
+        let join = m.joinURL.map { url in { _ = NSWorkspace.shared.open(url); store.join(m) } }
         if let alert = store.showingAlerts.first(where: { $0.meeting.key == m.key }),
-           let buttons = AlertPanel.historyButtons(key: alert.key, at: now) {
-            // Join as the calendar has it now: the alert keeps the link it opened with.
-            let join = m.joinURL.map { url in { NSWorkspace.shared.open(url); store.join(m) } }
-            return NoticeLive(buttons: buttons.compactMap { button($0, of: offset(alert.key), join: .some(join)) }, showing: true)
+           let buttons = AlertPanel.historyButtons(key: alert.key, meeting: m, join: join, at: now) {
+            return NoticeLive(buttons: buttons.compactMap { button($0, of: offset(alert.key)) }, showing: true)
         }
         var buttons: [NoticeButton] = []
-        if let url = m.joinURL {
-            buttons.append(NoticeButton(id: "join", title: "Join \(Ntfy.provider(for: url))", symbol: "video.fill", prominent: true) {
-                NSWorkspace.shared.open(url)
-                store.join(m)
-            })
+        if let url = m.joinURL, let join {
+            buttons.append(NoticeButton(id: "join", title: "Join \(Ntfy.provider(for: url))", symbol: "video.fill", prominent: true, run: join))
         }
         let snoozed = store.historySnoozeKey(for: m)
         if let snoozed {
@@ -109,8 +105,7 @@ struct MeetingHistoryPage: View {
         guard let decision = events.log.decisions.first(where: { MeetingNotices.eventID($0.id) == entry.id }),
               decision.start > now, entry.refs == MeetingNotices.times(decision.start, decision.end),
               entry.title == MeetingNotices.eventTitle(decision.title),
-              events.historyHasCurrentEvent(decision.id, copies: decision.ids, basis: decision.isRepeating ? decision.basis : nil)
-        else { return NoticeLive() }
+              events.historyHasCurrentEvent(decision.id, copies: decision.ids) else { return NoticeLive() }
         let alert = decision.action == .ignore
         let action: EventDecision.Action = alert ? .alert : .ignore
         let title = alert ? "Alert Instead" : "Ignore Instead"
@@ -136,16 +131,15 @@ struct MeetingHistoryPage: View {
     }
 
     /// The kit looks for the id again at the click, so the id says what the button answers (`of`), not only its name.
-    /// `join`: replaces the button's own Join; nil in it = there is no link any more.
-    private static func button(_ action: AlertButton, of: String, join: (() -> Void)?? = nil) -> NoticeButton? {
+    private static func button(_ action: AlertButton, of: String) -> NoticeButton? {
         let id = "\(of).\(action.id)"
         if let menu = action.menu {
             return NoticeButton(id: id, title: action.title, symbol: action.symbol, tip: action.tip, menu: menu.compactMap {
-                guard let run = $0.id == "join" ? join ?? $0.run : $0.run else { return nil }
+                guard let run = $0.run else { return nil }
                 return NoticeButton.MenuItem(id: $0.id, title: $0.title, symbol: $0.symbol, run: run)
             })
         }
-        guard let run = action.id == "join" ? join ?? action.run : action.run else { return nil }
+        guard let run = action.run else { return nil }
         return NoticeButton(id: id, title: action.title, symbol: action.id == "close" ? "xmark" : action.symbol,
                             tip: action.tip, prominent: action.prominent, run: run)
     }

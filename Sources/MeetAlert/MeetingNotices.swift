@@ -3,24 +3,6 @@ import Foundation
 enum MeetingNotices {
     enum Origin { case mac, link, phone, timeout(Date) }
 
-    /// A first push can finish before a display is available. It travels with that alert
-    /// until the panel draws, so its result can be kept without creating a phone-only entry.
-    @MainActor final class FirstDelivery {
-        private var waiting: [NoticeStep]? = []
-
-        func keepUntilShown(_ step: NoticeStep) -> Bool {
-            guard waiting != nil else { return false }
-            waiting?.append(step)
-            return true
-        }
-
-        func shown() -> [NoticeStep] {
-            let steps = waiting ?? []
-            waiting = nil
-            return steps
-        }
-    }
-
     static func id(_ key: String) -> UUID { NoticeHistory.id(from: "meeting|" + key) }
     static func eventID(_ id: String) -> UUID { NoticeHistory.id(from: "event|" + id) }
 

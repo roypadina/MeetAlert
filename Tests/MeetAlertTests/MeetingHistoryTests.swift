@@ -204,6 +204,32 @@ final class MeetingHistoryTests: XCTestCase {
         XCTAssertEqual(app.live(notice).buttons.map(\.id), ["decided.ignore"])
     }
 
+    func testASeriesThatBecameAnotherOneHasNoButtons() async throws {
+        let store = store(), events = store.newEvents
+        store.config.agentDecides = true
+        events.findTool = { _ in "/fake/claude" }
+        events.decide = { list, _, _ in
+            AgentResult(answers: [list[0].id: AgentAnswer(verdict: .ignore, reason: "")], overPlanUntil: nil)
+        }
+        let source = newEvent("series", repeating: true)
+        discover(store, [source])
+        for _ in 0..<100 where events.items.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        let item = try XCTUnwrap(events.items.first)
+        events.recordDrawn([item], inGroup: false, at: now)
+        let notice = try entry(store, MeetingNotices.eventID(item.id))
+        func ids() -> [String] { MeetingHistoryActions.event(notice, store: store, at: now).buttons.map(\.id) }
+        XCTAssertEqual(ids(), ["told.alert", "told.snooze", "told.close"])
+        events.snooze(item.id, seconds: 900, now: now)
+        var past = source, moved = source  // what was stays in the scan
+        past.start.addTimeInterval(-7 * 86400)
+        past.end.addTimeInterval(-7 * 86400)
+        moved.start.addTimeInterval(3600)
+        moved.end.addTimeInterval(3600)
+        moved.guests += 4
+        scan(store, [past, moved], at: now.addingTimeInterval(1))
+        XCTAssertEqual(ids(), [])
+    }
+
     func testUntickedCalendarIsNotGoneAndAFilterSaysSo() throws {
         var filtered = newEvent("filtered")
         let filtering = self.store()
@@ -237,11 +263,13 @@ final class MeetingHistoryTests: XCTestCase {
                     store.history.step(MeetingNotices.id(meeting.key), MeetingNotices.snooze(.mac, minutes: 5, at: now.addingTimeInterval(-7100), until: now.addingTimeInterval(-6900)))
                 }
             }
-            store.recordLostSnoozes(at: now)
-            store.recordLostSnoozes(at: now)
-            store.history.flush()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-            store.history.flush()
+            // Not over yet: it may still come back. Then once, however often it looks.
+            for date in [m.end.addingTimeInterval(-700), now, now.addingTimeInterval(700)] {
+                store.recordLostSnoozes(at: date)
+                store.history.flush()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                store.history.flush()
+            }
             XCTAssertEqual(try entry(store, MeetingNotices.id(m.key)).steps.map(\.what), [.shown, .snoozed, .timedOut])
             XCTAssertEqual(try entry(store, MeetingNotices.id(here.key)).steps.map(\.what), [.shown, .snoozed])
         }
@@ -255,11 +283,11 @@ final class MeetingHistoryTests: XCTestCase {
         let store = store(state)
         store.join(previous)
         XCTAssertTrue(store.preparePanel(hidden, alertKey: "\(hidden.key)@0", resumingSnooze: false))
-        let delivery = MeetingNotices.FirstDelivery()
+        store.waitingPhoneSteps[hidden.key] = []
         store.recordPhoneResult(hidden, success: true, repeatPush: false, topicSet: true, test: false,
-                                at: now.addingTimeInterval(-30), delivery: delivery)
+                                at: now.addingTimeInterval(-30))
         XCTAssertTrue(store.history.loadNow().entries.isEmpty)
-        store.recordMeetingShown(hidden, returning: false, at: now, delivery: delivery)  // a display came back
+        store.recordMeetingShown(hidden, returning: false, at: now)  // a display came back
         store.recordMeetingShown(shown, returning: false, at: now)
         store.recordMeetingShown(snoozed, returning: false, at: now)
         store.recordPhoneResult(shown, success: true, repeatPush: false, topicSet: true, test: false)
