@@ -669,43 +669,46 @@ struct AlertContent: View {
     /// `skipPrimary`: the filled button (Join, or Dismiss) is in the top row instead.
     /// `skipDismiss`: a group block row has its ✕ in the top line.
     func actions(_ urgency: Urgency, skipPrimary: Bool = false, skipDismiss: Bool = false) -> some View {
-        HStack(spacing: PDSpace.gap) {
-            if let onJoin, let url = meeting.joinURL, !skipPrimary {
+        let buttons = alertButtons(shortJoin: skipPrimary, group: skipDismiss)
+        return HStack(spacing: PDSpace.gap) {
+            if !skipPrimary, buttons.primary.id == "join", meeting.joinURL != nil {
                 Button {
-                    onJoin()
+                    buttons.primary.run?()
                 } label: {
-                    Label("Join \(Ntfy.provider(for: url))", systemImage: "video.fill")
+                    alertButtonLabel(buttons.primary)
                 }
-                .signalButton(loud(urgency), tip: "Join the meeting")
+                .signalButton(loud(urgency), tip: buttons.primary.tip)
             }
-            if onJoin == nil, !skipPrimary, !skipDismiss {
-                // Exactly one filled button: Dismiss takes it when there is nothing to join.
-                Button("Dismiss", action: onDismiss)
-                    .signalButton(loud(urgency), tip: "Done with this meeting, no more alerts")
+            if !skipPrimary, !skipDismiss, buttons.primary.id == "dismiss" {
+                Button(buttons.dismiss.title, action: buttons.dismiss.run ?? {})
+                    .signalButton(loud(urgency), tip: buttons.dismiss.tip)
             }
-            Button("Snooze 5 Min", action: onSnooze5)
-                .pdButton(tip: "Snooze 5 minutes")
-            if onJoin != nil, !skipDismiss {
-                Button("Dismiss", action: onDismiss)
-                    .pdButton(tip: "Done with this meeting, no more alerts")
+            Button(buttons.snooze.title, action: buttons.snooze.run ?? {}).pdButton(tip: buttons.snooze.tip)
+            if buttons.primary.id == "join", !skipDismiss {
+                Button(buttons.dismiss.title, action: buttons.dismiss.run ?? {}).pdButton(tip: buttons.dismiss.tip)
             }
-            Button(meeting.seriesId != nil ? "Ignore Series" : "Ignore", action: onIgnore)
-                .pdButton(tip: "Never alert for this again")
+            Button(buttons.ignore.title, action: buttons.ignore.run ?? {}).pdButton(tip: buttons.ignore.tip)
             Spacer(minLength: 0)
-            Menu("More") {
-                if let onJoin {
-                    Button("Join Meeting", action: onJoin)
-                }
-                Button("Snooze 1 Minute", action: onSnooze1)
-                if meeting.start > Date() {
-                    Button("Snooze Until Start (\(meeting.start.formatted(date: .omitted, time: .shortened)))",
-                           action: onSnoozeStart)
-                }
-            }
-            .menuStyle(.button)
-            .pdButton(tip: "More actions")
-            .fixedSize()
+            Menu(buttons.more.title) { alertMenu(buttons.more.menu ?? []) }
+                .menuStyle(.button)
+                .pdButton(tip: buttons.more.tip)
+                .fixedSize()
         }
+    }
+
+    func alertButtons(shortJoin: Bool, group: Bool = false) -> MeetingAlertButtons {
+        .make(meeting, actions: RowActions(onJoin: onJoin, onSnooze1: onSnooze1, onSnooze5: onSnooze5,
+                                          onSnoozeStart: onSnoozeStart, onIgnore: onIgnore, onDismiss: onDismiss),
+              shortJoin: shortJoin, group: group)
+    }
+
+    @ViewBuilder func alertButtonLabel(_ button: AlertButton) -> some View {
+        if let symbol = button.symbol { Label(button.title, systemImage: symbol) }
+        else { Text(button.title) }
+    }
+
+    func alertMenu(_ buttons: [AlertButton]) -> some View {
+        ForEach(buttons) { button in Button(button.title, action: button.run ?? {}) }
     }
 
     func countdown(_ remaining: TimeInterval) -> (big: String, unit: String) {

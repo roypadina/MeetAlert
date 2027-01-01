@@ -123,12 +123,13 @@ extension AlertContent {
 
     /// The one filled action: Join, or Dismiss with nothing to join.
     @ViewBuilder private func primaryButton(_ urgency: Urgency, small: Bool = false) -> some View {
-        if let onJoin {
-            Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
-                .signalButton(loud(urgency), small: small, tip: "Join the meeting")
+        let button = alertButtons(shortJoin: true).primary
+        if button.id == "join" {
+            Button(action: button.run ?? {}) { alertButtonLabel(button) }
+                .signalButton(loud(urgency), small: small, tip: button.tip)
         } else {
-            Button("Dismiss", action: onDismiss)
-                .signalButton(loud(urgency), small: small, tip: "Done with this meeting, no more alerts")
+            Button(button.title, action: button.run ?? {})
+                .signalButton(loud(urgency), small: small, tip: button.tip)
         }
     }
 
@@ -193,16 +194,11 @@ extension AlertContent {
     /// The top row's buttons, closed and open: the filled one is mounted once, so the open part skips it. "…" holds every other action while
     /// collapsed and keeps its slot (hidden) when open, where the full row takes over.
     private func topButtons(_ urgency: Urgency, expanded: Bool) -> some View {
-        HStack(spacing: PDSpace.gap) {
+        let menu = alertButtons(shortJoin: true).collapsedMenu
+        return HStack(spacing: PDSpace.gap) {
             primaryButton(urgency)
             Menu {
-                Button("Snooze 5 Minutes", action: onSnooze5)
-                Button("Snooze 1 Minute", action: onSnooze1)
-                if meeting.start > Date() {
-                    Button("Snooze Until Start (\(meeting.start.formatted(date: .omitted, time: .shortened)))", action: onSnoozeStart)
-                }
-                if onJoin != nil { Button("Dismiss", action: onDismiss) }
-                Button(meeting.seriesId != nil ? "Ignore Series" : "Ignore", action: onIgnore)
+                alertMenu(menu)
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -224,6 +220,7 @@ extension AlertContent {
     /// (Join). Open (a click on the title or chevron, or urgent): the meta line and
     /// the other actions below. Hover changes nothing here.
     func rowCard(_ urgency: Urgency, _ remaining: TimeInterval, open: Bool, toggle: (() -> Void)?) -> some View {
+        let buttons = alertButtons(shortJoin: true, group: true)
         let late = Int(-remaining / 60)
         let when = remaining > 0 ? "Starting in \(countdown(remaining).big) \(countdown(remaining).unit)"
             : late < 1 ? "Started now" : "Started \(late) min ago"
@@ -260,20 +257,20 @@ extension AlertContent {
                 } else {
                     summary
                 }
-                if let onJoin {
-                    Button(action: onJoin) { Label("Join", systemImage: "video.fill") }
-                        .signalButton(loud(urgency), tip: "Join the meeting")
+                if buttons.primary.id == "join" {
+                    Button(action: buttons.primary.run ?? {}) { alertButtonLabel(buttons.primary) }
+                        .signalButton(loud(urgency), tip: buttons.primary.tip)
                         .accessibilityLabel("Join \(meeting.title)")  // several rows: say which meeting
                         .frame(height: PopupBlockLayout.row)
                 }
                 // The ✕ is the row's Dismiss, closed or open.
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.secondaryInk)
+                Button(action: buttons.dismiss.run ?? {}) {
+                    Image(systemName: buttons.dismiss.symbol ?? "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.secondaryInk)
                         .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss \(meeting.title)")
-                .pdTip("Done with this meeting, no more alerts")
+                .pdTip(buttons.dismiss.tip)
                 .frame(height: PopupBlockLayout.row)
             }
             if open {

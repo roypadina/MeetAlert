@@ -154,39 +154,36 @@ final class NewEventPanel {
     }
 
     static func notice(_ item: NewEvents.Item, _ events: NewEvents, inGroup: Bool = false) -> PDNotice {
-        let event = item.event, series = event.isRepeating
+        let event = item.event
         let title = event.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")  // a line break would hide the rest of it
-        func button(_ title: String, _ action: EventDecision.Action, prominent: Bool = false, short: String? = nil) -> PDNoticeAction {
-            // A row of a group draws a second button that has a symbol as the symbol alone, so there the words come without one.
-            PDNoticeAction(title, symbol: inGroup && short == nil ? nil : action == .alert ? "bell" : "bell.slash", prominent: prominent,
-                           tip: (action == .alert ? "MeetAlert alerts you before it" : "MeetAlert stays silent for it") + (series ? ", every time it repeats" : ""),
-                           short: short) { if !isSecondClick(NSApplication.shared.currentEvent) { events.choose(item.id, action) } }
+        let buttons = NewEvents.buttons(item, inGroup: inGroup, choose: { action in
+            if !isSecondClick(NSApplication.shared.currentEvent) { events.choose(item.id, action) }
+        }, snooze: { events.snooze(item.id, seconds: $0) }, close: {
+            if !isSecondClick(NSApplication.shared.currentEvent) { events.close([item.id]) }
+        })
+        func action(_ button: AlertButton) -> PDNoticeAction {
+            PDNoticeAction(button.title, symbol: button.symbol, display: button.menu == nil ? .titleAndIcon : .title,
+                           prominent: button.prominent, tip: button.tip, short: button.short,
+                           menu: button.menu?.map { item in PDMenuItem(item.title, run: item.run ?? {}) }, run: button.run)
         }
         var n: PDNotice
         switch item.kind {
         case .ask(let note):
             n = PDNotice("New event", role: .turn, symbol: "calendar.badge.plus")
             n.quote = note.isEmpty ? nil : note
-            n.primary = button("Alert", .alert, prominent: true)
-            n.actions = [button("Ignore", .ignore)]
             n.urgent = true  // both answers show in a group without a click
         case .told(let action, let reason):
             n = PDNotice(action == .alert ? "Will alert" : "Ignored", role: action == .alert ? .ready : .waiting, symbol: action == .alert ? "bell" : "bell.slash")
             n.quote = reason.isEmpty ? nil : reason
             if inGroup { n.who = [when(event), reason].filter { !$0.isEmpty }.joined(separator: " · ") }  // a closed row has no place line
-            n.primary = action == .alert ? button("Ignore Instead", .ignore, short: "Ignore") : button("Alert Instead", .alert, short: "Alert")
         }
-        n.actions.append(PDNoticeAction("Snooze", display: .title, tip: "Show this event again later",
-                                        menu: NewEvents.snoozeChoices.map { title, seconds in
-            PDMenuItem(title) { events.snooze(item.id, seconds: seconds) }
-        }))
+        n.primary = action(buttons[0])
+        n.actions = buttons.dropFirst().dropLast().map(action)
         n.id = item.id
         n.headline = title
         n.title = inGroup ? title : nil
         n.place = "\(when(event)) · \(event.calendarTitle)"
-        n.close = PDNoticeAction("Close", tip: item.isAsk ? "Close; it alerts as usual" : "Close; the decision stays") {
-            if !isSecondClick(NSApplication.shared.currentEvent) { events.close([item.id]) }
-        }
+        n.close = buttons.last.map(action)
         return n
     }
 
