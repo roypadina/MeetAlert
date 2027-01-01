@@ -125,7 +125,7 @@ import Observation
             }
             let ids = known.values.reduce(into: Set<String>()) { $0.formUnion($1) }
             var next: [String: ScannedEvent] = [:]
-            for event in events where ids.contains(event.id) && calendars.contains(event.calendarId) && event.end > now {
+            for event in events where ids.contains(event.id) && !event.isFiltered && calendars.contains(event.calendarId) && event.end > now {
                 if next[event.id].map({ event.start < $0.start }) ?? true { next[event.id] = event }
             }
             historyBasis = known.compactMapValues { copies in copies.compactMap { next[$0] }.min { $0.start < $1.start }?.basis }

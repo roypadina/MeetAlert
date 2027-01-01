@@ -72,7 +72,7 @@ struct MeetingHistoryPage: View {
 
         let join = m.joinURL.map { url in { _ = NSWorkspace.shared.open(url); store.join(m) } }
         if let alert = store.showingAlerts.first(where: { $0.meeting.key == m.key }),
-           let buttons = AlertPanel.historyButtons(key: alert.key, meeting: m, join: join, at: now) {
+           let buttons = AlertPanel.historyButtons(key: alert.key, meeting: m, join: join, ignore: { store.ignoreForever(m) }, at: now) {
             return NoticeLive(buttons: buttons.compactMap { button($0, of: offset(alert.key)) }, showing: true)
         }
         var buttons: [NoticeButton] = []

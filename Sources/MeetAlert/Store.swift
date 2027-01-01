@@ -1425,10 +1425,11 @@ final class Store {
             .filter { !here.contains($0) }.map(MeetingNotices.id))
         guard !ids.isEmpty else { return }
         lostSnoozesChecked = now
-        let history = history
+        let history = history, afterStart = Double(config.autoDismissMinutes * 60)  // an alert may outlive a short meeting
         history.load { loaded in
             for entry in loaded.entries where ids.contains(entry.id) && entry.outcomeStep?.what == .snoozed {
-                guard let end = entry.refs["end"].flatMap(Double.init), end <= now.timeIntervalSince1970 else { continue }
+                guard let start = entry.refs["start"].flatMap(Double.init), let end = entry.refs["end"].flatMap(Double.init),
+                      max(end, start + afterStart) <= now.timeIntervalSince1970 else { continue }
                 history.step(entry.id, NoticeStep(at: now, what: .timedOut, who: .app, code: "over"))
             }
         }
@@ -1438,7 +1439,8 @@ final class Store {
         let day = Calendar.current.startOfDay(for: date)
         guard historyTrimDay != day else { return }
         historyTrimDay = day
-        waitingPhoneSteps = waitingPhoneSteps.filter { key, _ in showingAlerts.contains { $0.meeting.key == key } }
+        let open = Set(showingAlerts.map(\.meeting.key) + persisted.snoozedUntil.keys.compactMap(Self.occurrenceKey))
+        waitingPhoneSteps = waitingPhoneSteps.filter { open.contains($0.key) }
         let file = history, days = config.historyDays
         Task.detached(priority: .utility) { _ = try? file.trim(days: days, now: date) }
     }

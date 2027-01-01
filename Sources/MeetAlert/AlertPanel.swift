@@ -318,12 +318,12 @@ enum AlertPanel {
         }
     }
 
-    /// The alert keeps the meeting and the link it opened with; here both are as the calendar has them now.
-    static func historyButtons(key: String, meeting: Store.Meeting, join: (() -> Void)?, at now: Date) -> [AlertButton]? {
+    /// The alert keeps the meeting it opened with; here Join and Ignore are for the meeting as the calendar has it now.
+    static func historyButtons(key: String, meeting: Store.Meeting, join: (() -> Void)?, ignore: @escaping () -> Void, at now: Date) -> [AlertButton]? {
         guard drawn.keys.contains(key), let item = items.first(where: { $0.key == key }) else { return nil }
         let own = item.actions
         let actions = RowActions(onJoin: join, onSnooze1: own.onSnooze1, onSnooze5: own.onSnooze5, onSnoozeStart: own.onSnoozeStart,
-                                 onIgnore: own.onIgnore, onDismiss: own.onDismiss)
+                                 onIgnore: ignore, onDismiss: own.onDismiss)
         let group = drawn.group, style = item.state.style
         let buttons = MeetingAlertButtons.make(meeting, actions: actions, shortJoin: group || style != .hairline,
                                                group: group, now: now)

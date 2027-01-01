@@ -146,6 +146,8 @@ public struct NoticeEntry: Codable, Sendable, Equatable, Identifiable {
     public var outcomeStep: NoticeStep? {
         var relevant = steps.reversed().lazy.filter { $0.what.affectsOutcome }.makeIterator()
         guard let last = relevant.next() else { return nil }
+        // The app that would have brought it back was closed: "Back at …" is not true any more.
+        if last.what == .snoozed, let end = steps.last, end.what == .interrupted, end.code == "quit" { return end }
         if last.what == .shown, let previous = relevant.next(), previous.what == .runFailed {
             return previous
         }
