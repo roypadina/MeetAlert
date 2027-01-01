@@ -13,6 +13,7 @@ struct MeetAlertApp: App {
         let store = Store()
         self.store = store
         SettingsWindow.shared.store = store
+        Updates.notice.observer = { [weak store] version, event in store?.recordUpdateNotice(version, event: event) }
         UsageData.endpoint = { FeedbackWindow.app.endpoint }
         Task { @MainActor in
             FeedbackWindow.app = FeedbackApp(
@@ -73,8 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = store.showingAlerts.first
             switch url.host {
             case "settings": SettingsWindow.shared.show()
-            case "snooze": if let alert { store.snooze(alert.meeting, alertKey: alert.key, minutes: 5) }
-            case "dismiss": if let alert { store.ack(alert.key) }
+            case "snooze": if let alert { store.snooze(alert.meeting, alertKey: alert.key, minutes: 5, origin: .link) }
+            case "dismiss": if let alert { store.ack(alert.key, origin: .link) }
             default: break
             }
         }
@@ -194,6 +195,7 @@ struct MenuContent: View {
         Divider()
         Button(Updates.menuTitle) { Updates.menuAction() }
             .disabled(!notice.canCheck)
+        Button("Notification History") { MeetingHistoryWindow.show(store) }.keyboardShortcut("y")
         Button("Settings…") { SettingsWindow.shared.show() }.keyboardShortcut(",")
         Button("Edit Config File…") { NSWorkspace.shared.open(Store.configURL) }
         Divider()

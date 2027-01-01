@@ -65,6 +65,7 @@ final class NewEventPanel {
         shown = Set(page.map(\.id))
         events.didShow(shown)
         host.rootView = AnyView(Self.view(items, events, block: block, hover: { [weak self] in self?.overCard = $0 }).environment(\.pdFloats, floats.floats))
+        events.recordDrawn(page, inGroup: items.count > 1)
     }
 
     /// Takes it off the screen without an answer: a meeting alert comes, or a call. It shows again later.
@@ -73,6 +74,7 @@ final class NewEventPanel {
         timer = nil
         (left, overCard, overMenu, shown) = (0, false, false, [])
         guard let p = panel else { return }
+        events.historyPanelHidden()
         panel = nil
         p.popupMove?.detach()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
@@ -126,7 +128,7 @@ final class NewEventPanel {
         if SupportPanel.micInUse() { return hide() }
         guard !overCard, !overMenu, Self.someoneIsThere(idle: SupportPanel.idleSeconds(), locked: isScreenLocked() || isSwitchedOut()) else { return }
         left -= 1
-        if left <= 0 { events.close(Self.drawn(events.visibleItems, events, block: block, shown: shown)) }
+        if left <= 0 { events.close(Self.drawn(events.visibleItems, events, block: block, shown: shown), timedOut: true) }
     }
 
     /// The second click of a double-click: a row goes with the first one, and the next row's button is under the pointer by then.

@@ -35,11 +35,17 @@ import Observation
     @ObservationIgnored private var pending: [String: Pending] = [:]  // new, neither asked nor decided yet
     @ObservationIgnored private var agentTask: Task<Void, Never>?
     @ObservationIgnored private var agentConfig: Store.Config?  // what the running call was started with
-    @ObservationIgnored private var changed = false  // the calendar did, after the last scan
+    private var changed = false  // the calendar did, after the last scan
     @ObservationIgnored private var scannedConfig: Store.Config?  // the settings of the last scan
     @ObservationIgnored private var recheck: Task<Void, Never>?
 
     @ObservationIgnored private let file: URL
+    @ObservationIgnored private let history: NoticeHistory?
+    @ObservationIgnored private var presentedNotices: Set<String> = []
+    @ObservationIgnored private var returningNotices: Set<String> = []
+    private(set) var historyLiveEventIDs: Set<String>?
+    private(set) var historyDrawnEventIDs: Set<String> = []
+    private(set) var historyGroup = false
     @ObservationIgnored var config: () -> Store.Config = { Store.Config() }
     @ObservationIgnored var free: () -> Bool = { false }  // someone is at the desk and nothing else is going on
     @ObservationIgnored var onChoice: (EventDecision?) -> Void = { _ in }  // the user's own; nil: the agent decided some
@@ -52,7 +58,8 @@ import Observation
 
     @ObservationIgnored var checkTool: (AgentTool, String) async -> AgentProblem? = { await EventAgent.signInProblem($0, executable: $1) }
 
-    init(directory: URL) {
+    init(directory: URL, history: NoticeHistory? = nil) {
+        self.history = history
         file = directory.appendingPathComponent("new-events.json")
         guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(NewEventLog.self, from: data) else { return }
         log = saved
@@ -101,6 +108,19 @@ import Observation
     /// The whole calendar as it is now.
     func scanned(_ events: [ScannedEvent], calendars: Set<String>, horizon: Date, now: Date = Date()) {
         guard config().askAboutNewEvents, !calendars.isEmpty else { return }
+        if history != nil {
+            let live = Set(events.lazy.filter { calendars.contains($0.calendarId) }.map(\.id))
+            // One that has ended leaves the scan too: that is not "gone".
+            let known = Dictionary((items.filter { $0.event.end > now }.map { ($0.id, $0.event.ids.union([$0.id])) }
+                                    + log.decisions.filter { $0.end > now }.map { ($0.id, $0.ids.union([$0.id])) }),
+                                   uniquingKeysWith: { a, b in a.union(b) })
+            for (id, copies) in known where copies.isDisjoint(with: live) {
+                if historyLiveEventIDs.map({ !copies.isDisjoint(with: $0) }) ?? presentedNotices.contains(id) {
+                    record(id, NoticeStep(at: now, what: .resolved, who: .app, code: "gone"))
+                }
+            }
+            historyLiveEventIDs = live
+        }
         let fresh = Dictionary(log.scan(events, calendars: calendars, now: now, horizon: horizon).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // Deleted, or ignored by a filter meanwhile.
         items.removeAll { $0.isAsk && fresh[$0.id] == nil }
@@ -130,9 +150,14 @@ import Observation
     /// The setting went off: nothing is asked any more. What was decided stays, unless nobody has seen it.
     func turnedOff() {
         dropCall()
+        let closed = NoticeStep(what: .closed, who: .app)
+        for item in items { record(item.id, closed) }
         pending = [:]
         items = []
         snoozedUntil = [:]
+        historyLiveEventIDs = nil
+        presentedNotices = []
+        returningNotices = []
         var log = log
         log.forgetCalendars()
         log.decisions.removeAll { !$0.told }
@@ -165,6 +190,9 @@ import Observation
         for event in pending.values.map(\.event) + items.filter({ $0.isAsk && (!isShowing() || snoozedUntil[$0.id] != nil) }).map(\.event) where isSoon(event, now: now) {
             if !event.isRepeating { log.markSeen(event, now: now) }
             if !event.isRepeating || items.contains(where: { $0.id == event.id }) { pending[event.id] = nil }
+            if items.contains(where: { $0.id == event.id && $0.isAsk }) {
+                record(event.id, NoticeStep(at: now, what: .timedOut, who: .app))
+            }
             items.removeAll { $0.id == event.id && $0.isAsk }
         }
         // Decided, and nobody saw it in time: the same. A series keeps its decision for the next time.
@@ -172,10 +200,13 @@ import Observation
             !$0.isAsk && !$0.event.isRepeating && (!isShowing() || snoozedUntil[$0.id] != nil) && isSoon($0.event, now: now)
         }.map(\.id))
         if !late.isEmpty {
+            for id in late { record(id, NoticeStep(at: now, what: .closed, who: .app)) }
             log.decisions.removeAll { late.contains($0.id) }
             items.removeAll { late.contains($0.id) }
         }
         let ids = Set(items.map(\.id))
+        presentedNotices.formIntersection(ids)
+        returningNotices.formIntersection(ids)
         let current = !outdated
         snoozedUntil = snoozedUntil.filter { ids.contains($0.key) }
         let open = pending.values.filter { !isSoon($0.event, now: now) }
@@ -211,7 +242,7 @@ import Observation
     }
 
     private func ask(agent events: [NewEvent], now: Date) {
-        let c = config(), name = c.agentTool.name
+        let c = config()
         guard let path = findTool(c) else {
             problem = .notFound
             return ask(user: events)
@@ -227,12 +258,12 @@ import Observation
             case .failure(let error): if case AgentProblem.overPlan(let until) = error { log.pausedUntil = until }
             }
             guard !Task.isCancelled else { return }
-            finish(events, result, name: name)
+            finish(events, result, tool: c.agentTool)
         }
     }
 
-    private func finish(_ events: [NewEvent], _ result: Result<AgentResult, Error>, name: String) {
-        let now = Date()
+    private func finish(_ events: [NewEvent], _ result: Result<AgentResult, Error>, tool: AgentTool) {
+        let now = Date(), name = tool.name
         var log = log, decided = false  // one save and one tick for the batch
         defer {  // last: telling Store runs a tick, and that comes back to `step`
             dropCall()
@@ -255,7 +286,7 @@ import Observation
             }
             guard !isSoon(event, now: now) else { continue }
             pending[event.id] = nil
-            log.record(event, action: action, maker: .agent, reason: its.reason, told: false, now: now)
+            log.record(event, action: action, maker: .agent, reason: its.reason, told: false, now: now, agentTool: tool)
             items.append(Item(event: event, kind: .told(action, reason: its.reason)))
             decided = true
         }
@@ -271,6 +302,9 @@ import Observation
         } else {
             log.setAction(id, action, now: now)
         }
+        if log.decisions.contains(where: { $0.id == id }) {
+            record(id, NoticeStep(at: now, what: .acted, who: .you, code: action.rawValue))
+        }
         remove([id])
         if let decision = log.decisions.first(where: { $0.id == id }) { onChoice(decision) }
     }
@@ -279,7 +313,10 @@ import Observation
 
     func snooze(_ id: String, seconds: Int, now: Date = Date()) {
         guard items.contains(where: { $0.id == id }) else { return }
-        snoozedUntil[id] = now.addingTimeInterval(TimeInterval(seconds))
+        let until = now.addingTimeInterval(TimeInterval(seconds))
+        snoozedUntil[id] = until
+        if presentedNotices.contains(id) { returningNotices.insert(id) }
+        record(id, NoticeStep(at: now, what: .snoozed, who: .you, until: until))
         if isShowing() { present(visibleItems) }
         scheduleRecheck(open: false)
     }
@@ -289,11 +326,55 @@ import Observation
         for id in ids { snoozedUntil[id] = nil }
     }
 
+    /// Drawn ids are separate from the timer's page. Redrawing and paging cannot reopen an
+    /// entry, but returning after the whole panel hid (or after a snooze) can.
+    func recordDrawn(_ page: [Item], inGroup: Bool, at now: Date = Date()) {
+        guard let history else { return }
+        let ids = Set(page.map(\.id))
+        if historyDrawnEventIDs != ids { historyDrawnEventIDs = ids }
+        if historyGroup != inGroup { historyGroup = inGroup }
+        for item in page {
+            let first = presentedNotices.insert(item.id).inserted
+            let returning = returningNotices.remove(item.id) != nil
+            guard first || returning else { continue }
+            var entry = MeetingNotices.entry(item.event)
+            switch item.kind {
+            case .ask:
+                history.present(entry, code: "asked", at: now)
+            case .told(let action, _):
+                let code = action == .alert ? "willAlert" : "willIgnore"
+                if first, let decision = log.decisions.first(where: { $0.id == item.id && $0.maker == .agent }) {
+                    // The decision happened before this notification. Keep it only once there was a row to tell it.
+                    entry.steps = [
+                        NoticeStep(at: decision.date, what: .agentMark, who: .agent, code: action.rawValue, name: decision.agentTool?.name),
+                        NoticeStep(at: now, what: .shown, who: .app, code: code)
+                    ]
+                    history.begin(entry)
+                } else {
+                    history.present(entry, code: code, at: now)
+                }
+            }
+        }
+    }
+
+    func historyPanelHidden() {
+        returningNotices.formUnion(historyDrawnEventIDs.intersection(visibleItems.map(\.id)))
+        if !historyDrawnEventIDs.isEmpty { historyDrawnEventIDs = [] }
+    }
+
+    func historyHasCurrentEvent(_ id: String, copies: Set<String>) -> Bool {
+        !outdated && (historyLiveEventIDs.map { !$0.isDisjoint(with: copies.union([id])) } ?? false)
+    }
+
+    private func record(_ id: String, _ step: NoticeStep) {
+        history?.step(MeetingNotices.eventID(id), step)
+    }
+
     /// Closed without an answer: a question alerts as always, a decision has been read.
-    func close(_ ids: [String]) {
-        let now = Date()
+    func close(_ ids: [String], timedOut: Bool = false, at now: Date = Date()) {
         var log = log  // one save for all of them
         for item in items where ids.contains(item.id) {
+            record(item.id, NoticeStep(at: now, what: timedOut && item.isAsk ? .timedOut : .closed, who: timedOut ? .app : .you))
             switch item.kind {
             case .ask: log.record(item.event, action: .alert, maker: .nobody, reason: "", told: true, now: now)
             case .told: if let i = log.decisions.firstIndex(where: { $0.id == item.id }) { log.decisions[i].told = true }
@@ -305,7 +386,11 @@ import Observation
 
     private func remove(_ ids: [String]) {
         items.removeAll { ids.contains($0.id) }
-        for id in ids { snoozedUntil[id] = nil }
+        for id in ids {
+            snoozedUntil[id] = nil
+            presentedNotices.remove(id)
+            returningNotices.remove(id)
+        }
         if isShowing() || items.isEmpty { present(visibleItems) }
     }
 

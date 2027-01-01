@@ -87,6 +87,7 @@ enum AlertPanel {
         let meeting: Store.Meeting
         let state: PanelState
         let actions: RowActions
+        var onShown: (() -> Void)?
     }
 
     /// The window on screen, the screen it was placed on (kept, so a later resize never jumps displays), and its
@@ -99,6 +100,12 @@ enum AlertPanel {
         var observers: [NSObjectProtocol] = []
     }
 
+    @Observable final class Drawn {
+        var keys: Set<String> = []
+        var group = false
+    }
+
+    private static let drawn = Drawn()
     private static var items: [Item] = []  // arrival order
     private static var window: Window?
     private static var move = PopupMove()
@@ -143,7 +150,8 @@ enum AlertPanel {
                       onJoin: @escaping () -> Void,
                       onSnooze: @escaping (Int) -> Void,
                       onSnoozeStart: @escaping () -> Void,
-                      onIgnore: @escaping () -> Void) {
+                      onIgnore: @escaping () -> Void,
+                      onShown: (() -> Void)? = nil) {
         if items.contains(where: { $0.key == alertKey }) {
             window?.panel.orderFrontRegardless()  // already showing (e.g. re-tick) — don't add a duplicate
             return
@@ -157,7 +165,7 @@ enum AlertPanel {
                 try? await Task.sleep(for: .seconds(30))
                 // Stopped meanwhile (ACK, snooze, a newer offset of this meeting): no stale popup.
                 guard waitingForScreen.remove(alertKey) != nil else { return }
-                show(m, alertKey: alertKey, styles: styles, sound: sound, escalated: escalated, onAck: onAck, onJoin: onJoin, onSnooze: onSnooze, onSnoozeStart: onSnoozeStart, onIgnore: onIgnore)
+                show(m, alertKey: alertKey, styles: styles, sound: sound, escalated: escalated, onAck: onAck, onJoin: onJoin, onSnooze: onSnooze, onSnoozeStart: onSnoozeStart, onIgnore: onIgnore, onShown: onShown)
             }
             return
         }
@@ -182,7 +190,7 @@ enum AlertPanel {
             onSnoozeStart: closeThen(onSnoozeStart),
             onIgnore: closeThen(onIgnore),
             onDismiss: closeThen(onAck))
-        items.append(Item(key: alertKey, meeting: m, state: state, actions: actions))
+        items.append(Item(key: alertKey, meeting: m, state: state, actions: actions, onShown: onShown))
         present()
 
         // The panel never takes VoiceOver focus (non-activating, app never active): speak it (A11Y-6).
@@ -246,7 +254,10 @@ enum AlertPanel {
     private static func present() {
         guard !presenting else { return }
         presenting = true
-        defer { presenting = false }
+        defer {
+            presenting = false
+            recordDrawn()
+        }
         // Its display went away (undocked): open again on a screen that is there.
         if let window, !NSScreen.screens.contains(window.screen), !move.isDragging { closeWindow() }
         let current = window?.shows
@@ -278,6 +289,50 @@ enum AlertPanel {
         guard let target else { move = PopupMove(); return }
         guard let screen else { return }
         open(target, on: screen)
+    }
+
+    /// Rows behind "+N more" count too: the block announces them, and Dismiss All answers them. The callback travels
+    /// with the item through display retries and layout changes, and is consumed the first time it draws.
+    private static func recordDrawn() {
+        let group = window?.shows == .block
+        let keys = drawnKeys(window?.shows, rows: displayedBlockRows)
+        if drawn.keys != keys { drawn.keys = keys }
+        if drawn.group != group { drawn.group = group }
+        for index in items.indices where keys.contains(items[index].key) {
+            if let callback = items[index].onShown {
+                items[index].onShown = nil
+                callback()
+            }
+        }
+    }
+
+    private static var displayedBlockRows: [PopupRow] {
+        (window?.panel.contentView as? NSHostingView<MeetingBlock>)?.rootView.rows ?? []
+    }
+
+    static func drawnKeys(_ presentation: Presentation?, rows: [PopupRow]) -> Set<String> {
+        switch presentation {
+        case .single(let key): return key == previewKey ? [] : [key]
+        case .block: return Set(rows.map(\.id)).subtracting([previewKey])
+        case nil: return []
+        }
+    }
+
+    static func historyButtons(key: String, at now: Date) -> [AlertButton]? {
+        guard drawn.keys.contains(key), let item = items.first(where: { $0.key == key }) else { return nil }
+        let group = drawn.group, style = item.state.style
+        let buttons = MeetingAlertButtons.make(item.meeting, actions: item.actions, shortJoin: group || style != .hairline,
+                                               group: group, now: now)
+        if group, let row = displayedBlockRows.first(where: { $0.id == key }) {
+            return block.isOpen(row) ? buttons.expanded(group: true) : Array(buttons.expanded(group: true).prefix(buttons.primary.id == "join" ? 2 : 1))
+        }
+        if style == .hairline || item.state.pointerInside || item.state.isKey || item.state.escalated
+            || item.meeting.start.timeIntervalSince(now) <= 60 {
+            return buttons.expanded(group: false)
+        }
+        if style == .island { return [buttons.primary] }
+        return [buttons.primary,
+                AlertButton(id: "more", title: "More Actions", symbol: "ellipsis", tip: "More actions", menu: buttons.collapsedMenu)]
     }
 
     /// A state change (style, open, pointer) from an alert or the block.

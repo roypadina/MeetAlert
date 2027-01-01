@@ -40,6 +40,7 @@ final class Store {
         var eventId = ""  // ScannedEvent.id: the same when it is moved or renamed, and for every occurrence
         var likeness = ""  // ScannedEvent.likeness: the same for a copy in another calendar
         var basis = ""  // ScannedEvent.basis: what an agent's Ignore rests on
+        var hasCalendarIdentifier = true  // a title-only fallback is safe to display, not to match in history
         var id: String { key }
     }
 
@@ -115,6 +116,7 @@ final class Store {
         var agentTool: AgentTool = .claude
         var agentPath = ""  // empty = look in the usual places
         var agentRules = EventAgent.defaultRules
+        var historyDays = 7
         // Secrets: Keychain only, deliberately not in CodingKeys (never written to config.json).
         var ntfyToken = ""  // optional Bearer token for a protected server
         var ntfyFallbackURL = ""  // optional full topic URL published to (unauthenticated, no actions) when the primary fails
@@ -123,7 +125,7 @@ final class Store {
             case alertMinutesBefore, lateAlertMinutes, autoDismiss, autoDismissMinutes, escalationSeconds, escalationRepeats, awayIdleSeconds, urgentAtDesk, urgentMinutesBefore, travelLeadMinutes, headsUpMinutes,
                  agendaTime, ignoreAllDay, ignoreKeywords, ntfyServer, ntfyTopic, calendarIds, calendarColors,
                  menuBarModeBuiltIn, menuBarModeExternal, alertStyles, groupAlwaysExpanded,
-                 askAboutNewEvents, agentDecides, agentTool, agentPath, agentRules
+                 askAboutNewEvents, agentDecides, agentTool, agentPath, agentRules, historyDays
             case leadMinutes, agendaHour  // legacy keys, migrated in init(from:) below
         }
 
@@ -173,6 +175,7 @@ final class Store {
             }
             agentPath = ((try? c.decodeIfPresent(String.self, forKey: .agentPath)) ?? nil) ?? ""
             agentRules = ((try? c.decodeIfPresent(String.self, forKey: .agentRules)) ?? nil) ?? EventAgent.defaultRules
+            historyDays = MeetingNotices.days((try? c.decode(Int.self, forKey: .historyDays)) ?? 7)
             let styles = (try? c.decodeIfPresent([String: String].self, forKey: .alertStyles)) ?? nil
             alertStyles = Dictionary(uniqueKeysWithValues: (styles ?? [:]).compactMap { key, value in
                 AlertState(rawValue: key).flatMap { state in AlertStyle(rawValue: value).map { (state, $0) } }
@@ -239,6 +242,7 @@ final class Store {
             try c.encode(agentTool, forKey: .agentTool)
             try c.encode(agentPath, forKey: .agentPath)
             try c.encode(agentRules, forKey: .agentRules)
+            try c.encode(MeetingNotices.days(historyDays), forKey: .historyDays)
         }
     }
 
@@ -305,6 +309,7 @@ final class Store {
     var config = Config() {  // Settings GUI + config.json both write here
         didSet {
             newEvents.configChanged(from: oldValue, to: config)
+            if !NewEvents.sameCalendar(oldValue, config) { historyCalendar = nil }
             saveConfig(keychain: oldValue.ntfyToken != config.ntfyToken || oldValue.ntfyFallbackURL != config.ntfyFallbackURL)
         }
     }
@@ -329,6 +334,11 @@ final class Store {
     @ObservationIgnored private var scanningEvents = false
     @ObservationIgnored private var calendarChange: Task<Void, Never>?
 
+    let history: NoticeHistory
+    @ObservationIgnored lazy var historyFeed = NoticeFeed(history: history)
+    @ObservationIgnored private var historyTrimDay: Date?
+    // The scheduler already has these meetings before Ignore is applied. History never starts a calendar scan.
+    var historyCalendar: [Meeting]?
     private let storageDirectory: URL
 
     // Inject initial alert state and storage so lifecycle tests need no calendar access, phone
@@ -336,7 +346,8 @@ final class Store {
     init(configDir: URL? = nil, persisted: Persisted = Persisted(),
          escalationTasks: [String: Task<Void, Never>] = [:]) {
         storageDirectory = configDir ?? Self.configDir
-        newEvents = NewEvents(directory: storageDirectory)
+        history = NoticeHistory(url: storageDirectory.appendingPathComponent("notices.jsonl"))
+        newEvents = NewEvents(directory: storageDirectory, history: history)
         self.persisted = persisted
         self.escalationTasks = escalationTasks
         newEvents.config = { [weak self] in self?.config ?? Config() }
@@ -355,6 +366,7 @@ final class Store {
 
     func start() {
         loadConfigAndState()
+        startHistory(at: Date())
         newEvents.present = { [weak self] in self?.newEventPanel.show($0) }
         newEvents.isShowing = { [weak self] in self?.newEventPanel.isShowing ?? false }
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -443,6 +455,7 @@ final class Store {
         maybeShowSupportPrompt(visible, now: now)
         lookForNewEvents(now: now)
         UsageData.sendIfDue(installDate: persisted.installDate, settings: usageSettings())
+        trimHistoryIfDue(at: now)
     }
 
     // MARK: - New events
@@ -530,7 +543,10 @@ final class Store {
     private func chose(_ decision: EventDecision?) {
         if let d = decision, d.action == .ignore {
             let alerting = showingAlerts.map(\.meeting)
-            for m in alerting where m.eventId == d.id || (d.ids.contains(m.eventId) && Self.isAlike(m, d.id, in: alerting + upcomingList)) { stopAlerts(for: m.key) }
+            for m in alerting where m.eventId == d.id || (d.ids.contains(m.eventId) && Self.isAlike(m, d.id, in: alerting + upcomingList)) {
+                recordIgnore([m.key], series: d.isRepeating)
+                stopAlerts(for: m.key)
+            }
         }
         tick()
     }
@@ -684,7 +700,7 @@ final class Store {
            let after = supportPromptAfter, after <= meeting.end.addingTimeInterval(2 * 60) { supportPromptAfter = nil }
         if hasPending || hasFired {
             if hasPending { UsageData.count("autoDismissed") }
-            ack(dismissed, onMac: false)
+            ack(dismissed, onMac: false, origin: hasPending ? .timeout(now) : nil)  // nothing open: nothing closed by itself
         }
         return true
     }
@@ -798,13 +814,14 @@ final class Store {
             return (key, alertTime)
         }
         guard let winner = due.max(by: { $0.alertTime < $1.alertTime }) else { return }
-        if !persisted.alertedKeys.contains(where: { $0.hasPrefix("\(m.key)@") }) {  // first alert of this occurrence
+        let first = !persisted.alertedKeys.contains { $0.hasPrefix("\(m.key)@") }
+        if first {
             persisted.meetingsCaught += 1
             supportPromptAfter = max(supportPromptAfter ?? .distantPast, m.end.addingTimeInterval(2 * 60))
         }
         persisted.alertedKeys.formUnion(due.map(\.key))
         saveState()
-        fire(m, alertKey: winner.key)
+        fire(m, alertKey: winner.key, first: first)
     }
 
     private func upcoming() -> [Meeting] {
@@ -820,6 +837,7 @@ final class Store {
             let lookback = Double(abs(mostNegative) * 60 + config.lateAlertMinutes * 60)
             source = fetchMeetings(from: now.addingTimeInterval(-lookback), to: now.addingTimeInterval(12 * 3600))
         }
+        historyCalendar = (accessResolved || testMode) && !calendarAccessDenied ? source : nil
         return applyIgnores(source).sorted { $0.start < $1.start }
     }
 
@@ -827,11 +845,13 @@ final class Store {
     /// scan, the morning agenda (which previously skipped ignore filtering entirely), and the
     /// Settings pre-ignore picker.
     private func applyIgnores(_ list: [Meeting]) -> [Meeting] {
-        list.filter { m in
-            !persisted.ignoredKeys.contains(m.key)
-                && (m.seriesId.map { !persisted.ignoredSeriesIds.contains($0) } ?? true)
-                && !newEvents.ignores(m.eventId, basis: m.basis) { Self.isAlike(m, $0, in: list) }
-        }
+        list.filter { !isIgnored($0, in: list) }
+    }
+
+    func isIgnored(_ m: Meeting, in list: [Meeting]) -> Bool {
+        persisted.ignoredKeys.contains(m.key)
+            || (m.seriesId.map { persisted.ignoredSeriesIds.contains($0) } ?? false)
+            || newEvents.ignores(m.eventId, basis: m.basis) { Self.isAlike(m, $0, in: list) }
     }
 
     /// The event with this id is there and tells the same as `m` (ScannedEvent.likeness).
@@ -908,7 +928,8 @@ final class Store {
                                seriesId: event.hasRecurrenceRules ? event.eventIdentifier : nil,
                                calendarTitle: event.calendar?.title ?? "",
                                calendarColor: self.colorFor(event.calendar),
-                               eventId: scanned.id, likeness: scanned.likeness, basis: scanned.basis)
+                               eventId: scanned.id, likeness: scanned.likeness, basis: scanned.basis,
+                               hasCalendarIdentifier: event.eventIdentifier != nil)
             }
     }
 
@@ -928,7 +949,11 @@ final class Store {
     /// Scans event.url + location + notes (in that order) for the first URL whose host is a known
     /// video-call provider.
     nonisolated private static func extractJoinURL(_ event: EKEvent) -> URL? {
-        let text = [event.url?.absoluteString, event.location, event.notes].compactMap { $0 }.joined(separator: "\n")
+        extractJoinURL(url: event.url, location: event.location, notes: event.notes)
+    }
+
+    nonisolated static func extractJoinURL(url: URL?, location: String?, notes: String?) -> URL? {
+        let text = [url?.absoluteString, location, notes].compactMap { $0 }.joined(separator: "\n")
         let matches = joinURLPattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
         for match in matches {
             guard let range = Range(match.range, in: text),
@@ -1044,7 +1069,7 @@ final class Store {
 
     /// ntfy ack token is per-alertKey (see hashToken). The escalation loop accepts the tokens of every
     /// offset of this occurrence (see occurrenceTokens), never a different occurrence or meeting.
-    private func fire(_ m: Meeting, alertKey: String) {
+    private func fire(_ m: Meeting, alertKey: String, first: Bool) {
         // A support card still unanswered when the next alert fires counts as "Ask me in 2 weeks".
         if supportPromptShowing { SupportPanel.respond(.snooze); SupportPanel.close() }
         if feedbackCardShowing { FeedbackCardPanel.answer(.notNow) }
@@ -1052,7 +1077,8 @@ final class Store {
         let token = Self.hashToken(alertKey)
         if testMode { emit("fired \(token)") }
         let away = isAway()
-        showPanel(m, alertKey: alertKey, token: token)
+        let delivery = first ? MeetingNotices.FirstDelivery() : nil
+        showPanel(m, alertKey: alertKey, token: token, delivery: delivery)
 
         let tokens = occurrenceTokens(m)
         let since = Int(Date().timeIntervalSince1970)
@@ -1075,10 +1101,10 @@ final class Store {
                 guard !Task.isCancelled else { return }
                 switch outcome {
                 case .acked:
-                    await MainActor.run { self.ack(alertKey, onMac: false) }
+                    await MainActor.run { self.ack(alertKey, onMac: false, origin: .phone) }
                     return
                 case .snoozed:
-                    await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5, onMac: false) }
+                    await MainActor.run { self.snooze(m, alertKey: alertKey, minutes: 5, onMac: false, origin: .phone) }
                     return
                 case .timedOut:
                     guard attempt < maxUrgent, Date() < expiry, quietUntil == nil else { return }
@@ -1089,6 +1115,9 @@ final class Store {
                         self.lastPushFailed = !ok
                         if ok, !self.persisted.alertedKeys.contains("\(m.key)@dismissed") { self.lastUrgentPush[m.key] = Date() }
                         AlertPanel.escalated(key: alertKey)  // desktop panel says "phone alerted" too
+                        if attempt == 0 {
+                            self.recordPhoneResult(m, success: ok, repeatPush: true, topicSet: !cfg.ntfyTopic.isEmpty, test: testMode, delivery: delivery)
+                        }
                     }
                     if testMode { await MainActor.run { self.emit("escalated \(token)") } }
                 }
@@ -1102,6 +1131,7 @@ final class Store {
                 if !cfg.ntfyTopic.isEmpty { UsageData.count(ok ? "pushes" : "pushFailed") }
                 self.lastPushFailed = !ok
                 if ok, urgent, !self.persisted.alertedKeys.contains("\(m.key)@dismissed") { self.lastUrgentPush[m.key] = Date() }
+                self.recordPhoneResult(m, success: ok, repeatPush: false, topicSet: !cfg.ntfyTopic.isEmpty, test: testMode, delivery: delivery)
             }
         }
     }
@@ -1122,17 +1152,18 @@ final class Store {
     }
 
     /// token == nil means "re-show a snoozed panel" (no ntfy, no escalation).
-    private func showPanel(_ m: Meeting, alertKey: String, token: String?) {
+    private func showPanel(_ m: Meeting, alertKey: String, token: String?, delivery: MeetingNotices.FirstDelivery? = nil) {
         guard preparePanel(m, alertKey: alertKey, resumingSnooze: token == nil) else { return }
         if newEvents.isShowing() { newEventPanel.hide() }  // no answer: it shows again later
         if let presentPanelForTesting { return presentPanelForTesting(alertKey) }
         AlertPanel.block.always = config.groupAlwaysExpanded
         AlertPanel.show(m, alertKey: alertKey, styles: config.alertStyles,
             onAck: { [weak self] in self?.ack(alertKey) },
-            onJoin: { [weak self] in self?.ack(alertKey, joined: true) },
+            onJoin: { [weak self] in self?.ack(alertKey, joined: true, meeting: m) },
             onSnooze: { [weak self] minutes in self?.snooze(m, alertKey: alertKey, minutes: minutes) },
             onSnoozeStart: { [weak self] in self?.snoozeUntilStart(m, alertKey: alertKey) },
-            onIgnore: { [weak self] in self?.ignoreForever(m) })
+            onIgnore: { [weak self] in self?.ignoreForever(m) },
+            onShown: { [weak self] in self?.recordMeetingShown(m, returning: token == nil, delivery: delivery) })
     }
 
     /// Register one visible reminder per occurrence before presenting its window.
@@ -1171,9 +1202,12 @@ final class Store {
     /// onMac: answered at the Mac (panel, menu, Join, URL). If an urgent push went out moments ago the
     /// phone may still be ringing, so tell it too (see Ntfy.macAck). Phone ACKs and auto-dismiss pass false.
     /// joined: the user joined the call from MeetAlert, so even the heads-up alert ends the occurrence.
-    func ack(_ key: String, onMac: Bool = true, joined: Bool = false) {
+    func ack(_ key: String, onMac: Bool = true, joined: Bool = false,
+             origin: MeetingNotices.Origin? = .mac, meeting: Meeting? = nil) {
         guard let at = key.lastIndex(of: "@") else { return stopAlert(key) }
         let meetingKey = String(key[..<at])
+        let provider = joined ? (meeting ?? showingAlerts.first { $0.key == key }?.meeting)?.joinURL.flatMap(MeetingNotices.provider) : nil
+        if let origin { history.step(MeetingNotices.id(meetingKey), MeetingNotices.end(origin, joined: joined, provider: provider, at: Date())) }
         if !key.hasSuffix("@dismissed") { UsageData.count(onMac ? "answeredMac" : "answeredPhone") }
         if onMac { quietPhone(meetingKey, body: "meetack \(Self.hashToken(key))") }
         lastUrgentPush[meetingKey] = nil
@@ -1192,7 +1226,7 @@ final class Store {
 
     /// Join from the menu's Next Up row: ends this occurrence like a Join on its alert, also before any alert fired.
     func join(_ m: Meeting) {
-        ack(showingAlerts.first { $0.meeting.key == m.key }?.key ?? "\(m.key)@dismissed", joined: true)
+        ack(showingAlerts.first { $0.meeting.key == m.key }?.key ?? "\(m.key)@dismissed", joined: true, meeting: m)
     }
 
     /// Answered on the Mac moments after an urgent push: the phone may still be ringing. Post the body the
@@ -1204,23 +1238,30 @@ final class Store {
         Task { await Ntfy.macAck(body: body, cfg: cfg) }
     }
 
-    func snooze(_ m: Meeting, alertKey: String, minutes: Int, onMac: Bool = true) {
+    func snooze(_ m: Meeting, alertKey: String, minutes: Int, onMac: Bool = true, origin: MeetingNotices.Origin = .mac) {
         if onMac { quietPhone(m.key, body: "meetsnooze \(Self.hashToken(alertKey))") }
         UsageData.count(onMac ? "snoozedMac" : "snoozedPhone")
         stopAlert(alertKey)
         let now = Date()
         let requested = now.addingTimeInterval(Double(minutes * 60))
-        persisted.snoozedUntil[alertKey] = m.start > now ? min(requested, m.start) : requested  // never snooze past a not-yet-started meeting's start
+        let until = m.start > now ? min(requested, m.start) : requested  // never snooze past a not-yet-started meeting's start
+        persisted.snoozedUntil[alertKey] = until
         saveState()
+        history.step(MeetingNotices.id(m.key), MeetingNotices.snooze(origin, minutes: minutes, at: now, until: until))
     }
 
     func snoozeUntilStart(_ m: Meeting, alertKey: String) {
         quietPhone(m.key, body: "meetsnooze \(Self.hashToken(alertKey))")
         UsageData.count("snoozedMac")
         stopAlert(alertKey)
-        guard m.start > Date() else { return }  // already started — "until start" would be the past; stopping is enough
+        let now = Date()
+        guard m.start > now else {  // "until start" would be the past; stopping is enough
+            history.step(MeetingNotices.id(m.key), MeetingNotices.end(.mac, joined: false, provider: nil, at: now))
+            return
+        }
         persisted.snoozedUntil[alertKey] = m.start
         saveState()
+        history.step(MeetingNotices.id(m.key), MeetingNotices.snooze(.mac, minutes: nil, at: now, until: m.start))
     }
 
     /// The popup/menu "Ignore" button: a recurring meeting ignores the WHOLE series (that's what
@@ -1232,6 +1273,7 @@ final class Store {
 
     /// Ignore just this one occurrence — also what the Settings picker's "This time" does.
     func ignoreOccurrence(_ m: Meeting) {
+        recordIgnore([m.key], series: false)
         stopAlerts(for: m.key)
         persisted.ignoredKeys.insert(m.key)
         persisted.ignoredTitles[m.key] = "\(m.title) — \(m.start.formatted(date: .abbreviated, time: .shortened))"
@@ -1243,12 +1285,15 @@ final class Store {
     /// Ignore every occurrence of a recurring meeting, past and future.
     func ignoreSeries(_ m: Meeting) {
         guard let seriesId = m.seriesId else { return ignoreOccurrence(m) }
-        stopAlerts { key in
+        func matches(_ key: String) -> Bool {
             // Alert keys are eventIdentifier|epoch@offset; recurring occurrences share the
             // event identifier. Match it exactly, including identifiers containing separators.
             guard let separator = key.lastIndex(of: "|") else { return false }
             return String(key[..<separator]) == seriesId
         }
+        let keys = showingAlerts.map(\.meeting.key) + persisted.snoozedUntil.keys.compactMap(Self.occurrenceKey)
+        recordIgnore(Set(keys.filter(matches)).union([m.key]), series: true)
+        stopAlerts(matching: matches)
         persisted.ignoredSeriesIds.insert(seriesId)
         persisted.ignoredTitles[seriesId] = "\(m.title) — every occurrence"
         saveState()
@@ -1312,6 +1357,106 @@ final class Store {
         for alertKey in keys.filter(matches) {
             stopAlert(alertKey)
             persisted.snoozedUntil.removeValue(forKey: alertKey)
+        }
+    }
+
+    // MARK: Notification history
+
+    private nonisolated static func occurrenceKey(_ alertKey: String) -> String? {
+        alertKey.lastIndex(of: "@").map { String(alertKey[..<$0]) }
+    }
+
+    func recordMeetingShown(_ meeting: Meeting, returning: Bool, at date: Date = Date(),
+                            delivery: MeetingNotices.FirstDelivery? = nil) {
+        let code = MeetingNotices.shownCode(start: meeting.start, at: date, returning: returning)
+        var entry = MeetingNotices.entry(meeting)
+        if let steps = delivery?.shown(), !steps.isEmpty {
+            entry.steps = steps + [NoticeStep(at: date, what: .shown, who: .app, code: code)]
+            history.begin(entry)
+        } else {
+            history.present(entry, code: code, at: date)
+        }
+    }
+
+    func recordPhoneResult(_ meeting: Meeting, success: Bool, repeatPush: Bool, topicSet: Bool, test: Bool, at date: Date = Date(),
+                           delivery: MeetingNotices.FirstDelivery? = nil) {
+        guard topicSet, !test else { return }
+        let step = NoticeStep(at: date, what: success ? .phoneSent : .phoneFailed, who: .app, code: repeatPush ? "again" : nil)
+        if delivery?.keepUntilShown(step) != true { history.step(MeetingNotices.id(meeting.key), step) }
+    }
+
+    private func recordIgnore(_ keys: some Sequence<String>, series: Bool) {
+        let step = NoticeStep(what: .dismissed, who: .you, code: series ? "ignoredSeries" : "ignored")
+        for key in keys { history.step(MeetingNotices.id(key), step) }
+    }
+
+    func recordUpdateNotice(_ version: String, event: UpdateNotice.Event, at date: Date = Date()) {
+        let entry = NoticeEntry(id: NoticeHistory.id(from: "update@\(version)"), kind: "update",
+                                title: "Version \(version) is ready", refs: ["version": version])
+        switch event {
+        case .shown: history.present(entry, code: "updateShown", at: date)
+        case .later(let until):
+            history.step(entry.id, NoticeStep(at: date, what: .snoozed, who: .you, code: "updateLater", until: until))
+        case .closed: history.step(entry.id, NoticeStep(at: date, what: .closed, who: .you, code: "updateClosed"))
+        case .openedWhatsNew: history.step(entry.id, NoticeStep(at: date, what: .acted, who: .you, code: "updateOpened"))
+        }
+    }
+
+    func startHistory(at date: Date) {
+        let snoozed = Set(persisted.snoozedUntil.keys.compactMap(Self.occurrenceKey).map(MeetingNotices.id))
+        let cutoff = date.addingTimeInterval(-Double(config.historyDays) * 86_400)
+        history.interruptOpen(where: { entry in
+            guard entry.kind == "video" || entry.kind == "person" || entry.kind == "meeting",
+                  !snoozed.contains(entry.id), entry.steps.last?.at ?? .distantPast >= cutoff else { return false }
+            let last = entry.steps.last { $0.what != .phoneSent && $0.what != .phoneFailed }
+            return last?.what == .shown || last?.what == .shownAgain
+        }, now: date)
+        trimHistoryIfDue(at: date)
+    }
+
+    private func trimHistoryIfDue(at date: Date) {
+        let day = Calendar.current.startOfDay(for: date)
+        guard historyTrimDay != day else { return }
+        historyTrimDay = day
+        let file = history, days = config.historyDays
+        Task.detached(priority: .utility) { _ = try? file.trim(days: days, now: date) }
+    }
+
+    func countOlderHistory(days: Int, at date: Date = Date()) -> Int? {
+        history.count(olderThanDays: days, now: date)
+    }
+
+    func setHistoryDays(_ days: Int, at date: Date = Date()) -> String? {
+        let days = MeetingNotices.days(days)
+        if days < config.historyDays {
+            do { try history.trim(days: days, now: date) }
+            catch { return error.localizedDescription }
+        }
+        config.historyDays = days
+        return nil
+    }
+
+    var historyHasCalendarAccess: Bool {
+        !calendarAccessDenied && config.calendarIds?.isEmpty != true
+            && (testMode || (accessResolved && EKEventStore.authorizationStatus(for: .event) == .fullAccess))
+    }
+
+    func historySnoozeKey(for meeting: Meeting) -> String? {
+        persisted.snoozedUntil.filter { Self.occurrenceKey($0.key) == meeting.key }.min { $0.value < $1.value }?.key
+    }
+
+    func hasHistoryAlertStillToCome(_ meeting: Meeting, at now: Date) -> Bool {
+        guard !persisted.alertedKeys.contains("\(meeting.key)@dismissed"),
+              config.autoDismissDate(for: meeting).map({ now < $0 }) ?? true else { return false }
+        if showingAlerts.contains(where: { $0.meeting.key == meeting.key }) { return true }
+        let lastOffset = persisted.alertedKeys.compactMap { key -> Int? in
+            guard Self.occurrenceKey(key) == meeting.key, let at = key.lastIndex(of: "@") else { return nil }
+            return Int(key[key.index(after: at)...])
+        }.min()
+        return offsets(for: meeting).contains { offset in
+            guard lastOffset.map({ offset < $0 }) ?? true else { return false }
+            let when = meeting.start.addingTimeInterval(-Double(offset * 60))
+            return now <= when.addingTimeInterval(Double(config.lateAlertMinutes * 60))
         }
     }
 

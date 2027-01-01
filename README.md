@@ -59,6 +59,7 @@ brew install --cask roypadina/tap/meetalert
 
 - **Multiple alerts per meeting** at whatever offsets you configure — minutes before, at start, or after (a late nag) — not just one.
 - **Desktop popup** that stays on screen until you act on it or the meeting ends (Auto-dismiss in Settings: meeting end, minutes after start, or Never) — no silently missed alert — shown on whichever display your mouse is on.
+- **Notification History** (⌘Y) shows what happened to meeting alerts, new-event questions and update notices. Open an entry to use actions that are still available.
 - **Three alert styles, one per moment** — **Island**, **Capsule** and **Hairline**. By default an alert starts as a small Island at the top of the screen, opens as a Capsule when the meeting starts and becomes a Hairline if it goes unanswered. **Settings → Alert Style** picks the style for each of those moments, with Preview and Restore Defaults.
 - **Live countdown that changes colour as it gets close** — ticking minutes, then seconds, then how late you are, in teal → amber → red, plus a pulsing bell or glow once escalation has pinged your phone. State is always spelled out in words and icons too, never colour alone.
 - **A colour per calendar** — each alert shows its calendar's name and colour dot, starting from the colour macOS already uses in Calendar.app and overridable per calendar in Settings → Calendars.
@@ -421,6 +422,8 @@ Code is welcome too: small, focused pull requests, and an issue first for anythi
 Tipped on [Ko-fi](https://ko-fi.com/roypadina)? Add your Ko-fi name to the request and it goes to the front of my queue. It's a thank-you, not a purchase: no promise on what ships or when.
 
 ## Privacy
+
+**Notification History** stays on this Mac in `~/.config/meetalert/notices.jsonl`. It keeps titles, times, video providers and notification actions. It excludes meeting links, addresses, notes, guests, calendar names, agent reasons and phone credentials. Neither the history nor its retention setting is sent in the usage report. Clear it from Notification History or change the default seven days in Settings → Alerts.
 
 **Usage data (on by default).** Once a day MeetAlert sends one anonymous report, so I can see which versions and features are used and what to fix next. The report never holds your meetings, calendars, ntfy topic or anything that identifies you. It holds:
 

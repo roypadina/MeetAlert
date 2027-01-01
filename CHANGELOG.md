@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Open Notification History (⌘Y) to see what happened to meeting alerts, new-event questions and update notices, and use actions that are still available.
+
 ## [1.23.0] - 2026-12-31
 
 ### Added

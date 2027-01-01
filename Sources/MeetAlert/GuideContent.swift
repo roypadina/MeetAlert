@@ -56,6 +56,10 @@ enum GuideApp {
                   title: "Decide when a new event arrives",
                   text: "Turn on Ask about new events in Settings › Ignore. Choose Alert, Ignore, or Snooze when a new event comes in. Your own Claude or Codex can decide by rules you write.",
                   picture: "A pop-up asks about the new event Design review, with Alert and Ignore; another says that Focus time is ignored and why, with Alert Instead.", art: .newEvents),
+        GuidePage(tour: "notification-history", introduced: "NEXT",
+                  title: "See what happened to an alert",
+                  text: "Open Notification History from the menu bar (⌘Y). Open a row to see when it appeared, what happened next, and the actions that are still available. Change how long it stays in Settings › Alerts.",
+                  picture: "The history timeline for Design review, above a missed alert.", art: .history),
     ]
 
     /// What's New pages, one per feature worth showing after an update. The adoption release starts with the
@@ -103,6 +107,10 @@ enum GuideApp {
                   title: "Move and snooze alerts",
                   text: "Drag a meeting or new-event pop-up to move it. In a new-event pop-up, choose Snooze to see it again in 15 minutes, 1 hour, or 4 hours if it still needs your attention.",
                   picture: "A new event with Alert, Ignore and Snooze.", art: .newEvents, guide: "new-events"),
+        GuidePage(news: "notification-history", introduced: "NEXT",
+                  title: "Notification History",
+                  text: "See meeting alerts, new-event questions and update notices in one place. You can still act from an entry while its meeting or event is current. The history stays on this Mac.",
+                  picture: "The history timeline for Design review, above a missed alert.", art: .history, guide: "notification-history"),
         GuidePage(news: "fixes", introduced: "1.20.0", updated: "1.22.2", changed: "Lists the fixes in this update",
                   title: "Fixes in this update",
                   text: "A report or a request you typed but did not send is back when you open its window again, also after a quit, an update or a crash.",
@@ -112,7 +120,7 @@ enum GuideApp {
 }
 
 /// One picture per page; a What's New page adds its case here and its view in `GuidePicture`.
-enum GuideArt: CaseIterable { case updates, alert, ladder, phone, menuBar, calendars, styles, ladderSettings, group, newEvents }
+enum GuideArt: CaseIterable { case updates, alert, ladder, phone, menuBar, calendars, styles, ladderSettings, group, newEvents, history }
 
 /// One page's picture: the app's own views with made-up, fixed data (stable renders), inert, fits 512 × 250.
 struct GuidePicture: View {
@@ -135,6 +143,7 @@ struct GuidePicture: View {
             case .ladderSettings: ladderSettings
             case .group: Self.group(scale: 0.8)
             case .newEvents: newEvents
+            case .history: HistoryGuidePicture()
             }
         }
         .allowsHitTesting(false)
