@@ -10,6 +10,7 @@ import Observation
         enum Kind: Equatable { case ask(note: String), told(EventDecision.Action, reason: String) }
         var event: NewEvent
         var kind: Kind
+        var agent: String? = nil  // who decided, for the history; not known any more after a restart
         var id: String { event.id }
         var isAsk: Bool { if case .ask = kind { true } else { false } }
     }
@@ -43,7 +44,8 @@ import Observation
     @ObservationIgnored private let history: NoticeHistory?
     @ObservationIgnored private var presentedNotices: Set<String> = []
     @ObservationIgnored private var returningNotices: Set<String> = []
-    private(set) var historyLiveEventIDs: Set<String>?
+    private(set) var historyLive: [String: String]?  // the scan's events: id and basis
+    @ObservationIgnored private var historyCalendars: Set<String> = []
     private(set) var historyDrawnEventIDs: Set<String> = []
     private(set) var historyGroup = false
     @ObservationIgnored var config: () -> Store.Config = { Store.Config() }
@@ -109,20 +111,24 @@ import Observation
     func scanned(_ events: [ScannedEvent], calendars: Set<String>, horizon: Date, now: Date = Date()) {
         guard config().askAboutNewEvents, !calendars.isEmpty else { return }
         if history != nil {
-            let live = Set(events.lazy.filter { calendars.contains($0.calendarId) }.map(\.id))
+            let live = Dictionary(events.lazy.filter { calendars.contains($0.calendarId) }.map { ($0.id, $0.basis) }, uniquingKeysWith: { a, _ in a })
             // One that has ended leaves the scan too: that is not "gone".
             let known = Dictionary((items.filter { $0.event.end > now }.map { ($0.id, $0.event.ids.union([$0.id])) }
                                     + log.decisions.filter { $0.end > now }.map { ($0.id, $0.ids.union([$0.id])) }),
                                    uniquingKeysWith: { a, b in a.union(b) })
-            for (id, copies) in known where copies.isDisjoint(with: live) {
-                if historyLiveEventIDs.map({ !copies.isDisjoint(with: $0) }) ?? presentedNotices.contains(id) {
+            // Other calendars than last time: what is missing may only be unticked.
+            for (id, copies) in known where calendars == historyCalendars && copies.isDisjoint(with: live.keys) {
+                if historyLive.map({ !copies.isDisjoint(with: $0.keys) }) ?? presentedNotices.contains(id) {
                     record(id, NoticeStep(at: now, what: .resolved, who: .app, code: "gone"))
                 }
             }
-            historyLiveEventIDs = live
+            (historyLive, historyCalendars) = (live, calendars)
         }
         let fresh = Dictionary(log.scan(events, calendars: calendars, now: now, horizon: horizon).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // Deleted, or ignored by a filter meanwhile.
+        for item in items where item.isAsk && fresh[item.id] == nil && events.contains(where: { $0.isFiltered && $0.id == item.id }) {
+            record(item.id, NoticeStep(at: now, what: .resolved, who: .app, code: "filtered"))
+        }
         items.removeAll { $0.isAsk && fresh[$0.id] == nil }
         pending = pending.filter { fresh[$0.key] != nil }
         let live = Set(events.lazy.filter { !$0.isFiltered && $0.end > now && calendars.contains($0.calendarId) }.map(\.id))
@@ -155,7 +161,7 @@ import Observation
         pending = [:]
         items = []
         snoozedUntil = [:]
-        historyLiveEventIDs = nil
+        historyLive = nil
         presentedNotices = []
         returningNotices = []
         var log = log
@@ -242,7 +248,7 @@ import Observation
     }
 
     private func ask(agent events: [NewEvent], now: Date) {
-        let c = config()
+        let c = config(), name = c.agentTool.name
         guard let path = findTool(c) else {
             problem = .notFound
             return ask(user: events)
@@ -258,12 +264,12 @@ import Observation
             case .failure(let error): if case AgentProblem.overPlan(let until) = error { log.pausedUntil = until }
             }
             guard !Task.isCancelled else { return }
-            finish(events, result, tool: c.agentTool)
+            finish(events, result, name: name)
         }
     }
 
-    private func finish(_ events: [NewEvent], _ result: Result<AgentResult, Error>, tool: AgentTool) {
-        let now = Date(), name = tool.name
+    private func finish(_ events: [NewEvent], _ result: Result<AgentResult, Error>, name: String) {
+        let now = Date()
         var log = log, decided = false  // one save and one tick for the batch
         defer {  // last: telling Store runs a tick, and that comes back to `step`
             dropCall()
@@ -286,8 +292,8 @@ import Observation
             }
             guard !isSoon(event, now: now) else { continue }
             pending[event.id] = nil
-            log.record(event, action: action, maker: .agent, reason: its.reason, told: false, now: now, agentTool: tool)
-            items.append(Item(event: event, kind: .told(action, reason: its.reason)))
+            log.record(event, action: action, maker: .agent, reason: its.reason, told: false, now: now)
+            items.append(Item(event: event, kind: .told(action, reason: its.reason), agent: name))
             decided = true
         }
     }
@@ -343,10 +349,10 @@ import Observation
                 history.present(entry, code: "asked", at: now)
             case .told(let action, _):
                 let code = action == .alert ? "willAlert" : "willIgnore"
-                if first, let decision = log.decisions.first(where: { $0.id == item.id && $0.maker == .agent }) {
+                if first, let agent = item.agent, let decision = log.decisions.first(where: { $0.id == item.id }) {
                     // The decision happened before this notification. Keep it only once there was a row to tell it.
                     entry.steps = [
-                        NoticeStep(at: decision.date, what: .agentMark, who: .agent, code: action.rawValue, name: decision.agentTool?.name),
+                        NoticeStep(at: decision.date, what: .agentMark, who: .agent, code: action.rawValue, name: agent),
                         NoticeStep(at: now, what: .shown, who: .app, code: code)
                     ]
                     history.begin(entry)
@@ -362,9 +368,14 @@ import Observation
         if !historyDrawnEventIDs.isEmpty { historyDrawnEventIDs = [] }
     }
 
-    func historyHasCurrentEvent(_ id: String, copies: Set<String>) -> Bool {
-        !outdated && (historyLiveEventIDs.map { !$0.isDisjoint(with: copies.union([id])) } ?? false)
+    /// `basis`: a series that became something else keeps its old decision and its old times.
+    func historyHasCurrentEvent(_ id: String, copies: Set<String>, basis: String? = nil) -> Bool {
+        guard !outdated, let historyLive else { return false }
+        return copies.union([id]).contains { copy in historyLive[copy].map { basis == nil || $0 == basis } ?? false }
     }
+
+    /// Its row was really seen in this run: an entry of an earlier run never answers what is only waiting now.
+    func historyWasDrawn(_ id: String) -> Bool { presentedNotices.contains(id) }
 
     private func record(_ id: String, _ step: NoticeStep) {
         history?.step(MeetingNotices.eventID(id), step)

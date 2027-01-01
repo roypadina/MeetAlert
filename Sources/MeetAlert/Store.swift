@@ -337,6 +337,8 @@ final class Store {
     let history: NoticeHistory
     @ObservationIgnored lazy var historyFeed = NoticeFeed(history: history)
     @ObservationIgnored private var historyTrimDay: Date?
+    @ObservationIgnored private var undrawnDeliveries: [String: MeetingNotices.FirstDelivery] = [:]
+    @ObservationIgnored private var lostSnoozes: Set<String> = []
     // The scheduler already has these meetings before Ignore is applied. History never starts a calendar scan.
     var historyCalendar: [Meeting]?
     private let storageDirectory: URL
@@ -455,6 +457,7 @@ final class Store {
         maybeShowSupportPrompt(visible, now: now)
         lookForNewEvents(now: now)
         UsageData.sendIfDue(installDate: persisted.installDate, settings: usageSettings())
+        recordLostSnoozes(at: now)
         trimHistoryIfDue(at: now)
     }
 
@@ -1077,7 +1080,9 @@ final class Store {
         let token = Self.hashToken(alertKey)
         if testMode { emit("fired \(token)") }
         let away = isAway()
-        let delivery = first ? MeetingNotices.FirstDelivery() : nil
+        // Until the first alert of this occurrence is drawn, every phone result waits in the same place.
+        if first { undrawnDeliveries[m.key] = MeetingNotices.FirstDelivery() }
+        let delivery = undrawnDeliveries[m.key]
         showPanel(m, alertKey: alertKey, token: token, delivery: delivery)
 
         let tokens = occurrenceTokens(m)
@@ -1370,6 +1375,7 @@ final class Store {
                             delivery: MeetingNotices.FirstDelivery? = nil) {
         let code = MeetingNotices.shownCode(start: meeting.start, at: date, returning: returning)
         var entry = MeetingNotices.entry(meeting)
+        undrawnDeliveries[meeting.key] = nil
         if let steps = delivery?.shown(), !steps.isEmpty {
             entry.steps = steps + [NoticeStep(at: date, what: .shown, who: .app, code: code)]
             history.begin(entry)
@@ -1412,6 +1418,23 @@ final class Store {
             return last?.what == .shown || last?.what == .shownAgain
         }, now: date)
         trimHistoryIfDue(at: date)
+    }
+
+    /// A snooze that came due while the Mac slept through the rest of the meeting: the calendar query does not bring
+    /// it back, so nothing else ends its entry.
+    func recordLostSnoozes(at now: Date) {
+        guard let calendar = historyCalendar else { return }
+        let here = Set(calendar.map(\.key))
+        let lost = persisted.snoozedUntil.filter { key, until in
+            until < now && Self.occurrenceKey(key).map { !here.contains($0) } ?? false && lostSnoozes.insert(key).inserted
+        }
+        guard !lost.isEmpty else { return }
+        let history = history, ids = Set(lost.keys.compactMap(Self.occurrenceKey).map(MeetingNotices.id))
+        history.load { loaded in
+            for entry in loaded.entries where ids.contains(entry.id) && entry.outcomeStep?.what == .snoozed {
+                history.step(entry.id, NoticeStep(at: now, what: .timedOut, who: .app, code: "over"))
+            }
+        }
     }
 
     private func trimHistoryIfDue(at date: Date) {

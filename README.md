@@ -423,7 +423,7 @@ Tipped on [Ko-fi](https://ko-fi.com/roypadina)? Add your Ko-fi name to the reque
 
 ## Privacy
 
-**Notification History** stays on this Mac in `~/.config/meetalert/notices.jsonl`. It keeps titles, times, video providers and notification actions. It excludes meeting links, addresses, notes, guests, calendar names, agent reasons and phone credentials. Neither the history nor its retention setting is sent in the usage report. Clear it from Notification History or change the default seven days in Settings → Alerts.
+**Notification History** stays on this Mac in `~/.config/meetalert/notices.jsonl`. It keeps titles, times, video providers and notification actions. It does not keep the meeting's link, address, notes, guests or calendar name, an agent's reason or phone credentials; a title is kept as it is. Neither the history nor its retention setting is sent in the usage report. Clear it from Notification History or change the default seven days in Settings → Alerts.
 
 **Usage data (on by default).** Once a day MeetAlert sends one anonymous report, so I can see which versions and features are used and what to fix next. The report never holds your meetings, calendars, ntfy topic or anything that identifies you. It holds:
 

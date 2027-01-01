@@ -179,6 +179,74 @@ final class MeetingHistoryTests: XCTestCase {
         XCTAssertEqual(try entry(store, MeetingNotices.eventID(item.id)).steps.map(\.what), [.shown, .acted])
     }
 
+    func testAnOldQuestionNeverAnswersWhatIsOnlyWaitingNow() throws {
+        let before = store()
+        let source = newEvent("again")
+        discover(before, [source])
+        before.newEvents.recordDrawn(before.newEvents.items, inGroup: false, at: now)
+        let notice = try entry(before, MeetingNotices.eventID(source.id))
+        let later = store()  // a new run: the same event is asked again and its row is not on screen yet
+        discover(later, [source])
+        let item = try XCTUnwrap(later.newEvents.items.first)
+        XCTAssertTrue(MeetingHistoryActions.event(notice, store: later, at: now).buttons.isEmpty)
+        later.newEvents.recordDrawn([item], inGroup: false, at: now)
+        let app = NoticeHistoryApp(live: { MeetingHistoryActions.event($0, store: later, at: self.now) })
+        XCTAssertEqual(app.live(notice).buttons.map(\.id), ["ask.alert", "ask.ignore", "ask.snooze", "ask.close"])
+
+        var renamed = source
+        renamed.title = "Client call"
+        scan(later, [renamed], at: now.addingTimeInterval(1))
+        XCTAssertTrue(app.live(notice).buttons.isEmpty)
+        scan(later, [source], at: now.addingTimeInterval(2))
+        later.newEvents.choose(item.id, .alert)
+        XCTAssertFalse(app.invoke("ask.ignore", for: notice))  // drawn before the answer, clicked after it
+        XCTAssertEqual(later.newEvents.log.decisions.first?.action, .alert)
+        XCTAssertEqual(app.live(notice).buttons.map(\.id), ["decided.ignore"])
+    }
+
+    func testUntickedCalendarIsNotGoneAndAFilterSaysSo() throws {
+        var filtered = newEvent("filtered")
+        let filtering = self.store()
+        discover(filtering, [filtered])
+        filtering.newEvents.recordDrawn(filtering.newEvents.items, inGroup: false, at: now)
+        filtered.isFiltered = true
+        scan(filtering, [filtered], at: now.addingTimeInterval(1))
+        XCTAssertTrue(filtering.newEvents.items.isEmpty)
+        XCTAssertEqual(try entry(filtering, MeetingNotices.eventID(filtered.id)).steps.last?.code, "filtered")
+
+        let store = store()
+        var first = newEvent("first")
+        first.title = "Review"
+        discover(store, [first])
+        store.newEvents.recordDrawn(store.newEvents.items, inGroup: true, at: now)
+        store.newEvents.choose(first.id, .alert)
+        store.newEvents.scanned([], calendars: ["other"], horizon: now.addingTimeInterval(365 * 86400), now: now)
+        XCTAssertEqual(try entry(store, MeetingNotices.eventID(first.id)).steps.last?.what, .acted)
+    }
+
+    func testASnoozeLostInSleepIsMissedOnce() throws {
+        let m = meeting(start: -7200, end: -5400), here = meeting("here", start: -60)
+        var state = Store.Persisted()
+        state.snoozedUntil = ["\(m.key)@0": now.addingTimeInterval(-6900), "\(here.key)@0": now.addingTimeInterval(-10)]
+        for run in 0..<2 {  // the saved snooze outlives a restart
+            let store = store(state)
+            store.historyCalendar = [here]
+            if run == 0 {
+                for meeting in [m, here] {
+                    store.recordMeetingShown(meeting, returning: false, at: now.addingTimeInterval(-7200))
+                    store.history.step(MeetingNotices.id(meeting.key), MeetingNotices.snooze(.mac, minutes: 5, at: now.addingTimeInterval(-7100), until: now.addingTimeInterval(-6900)))
+                }
+            }
+            store.recordLostSnoozes(at: now)
+            store.recordLostSnoozes(at: now)
+            store.history.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            store.history.flush()
+            XCTAssertEqual(try entry(store, MeetingNotices.id(m.key)).steps.map(\.what), [.shown, .snoozed, .timedOut])
+            XCTAssertEqual(try entry(store, MeetingNotices.id(here.key)).steps.map(\.what), [.shown, .snoozed])
+        }
+    }
+
     func testDisplayBoundaryQuitAndLateActions() throws {
         var state = Store.Persisted()
         let hidden = meeting("no display", start: 0), shown = meeting("shown", start: 0)
@@ -362,14 +430,14 @@ final class MeetingHistoryTests: XCTestCase {
         XCTAssertEqual(try entry(store, id).steps.last?.what, .closed)
         XCTAssertEqual(try entry(store, id).steps.last?.who, .app)
         XCTAssertEqual(app.live(notice).buttons.map(\.title), ["Alert Instead for the Whole Series"])
-        XCTAssertTrue(app.invoke("alert", for: notice))
+        XCTAssertTrue(app.invoke("decided.alert", for: notice))
         XCTAssertEqual(try entry(store, id).steps.last?.code, "alert")
         var moved = source
         moved.start.addTimeInterval(1800)
         moved.end.addTimeInterval(1800)
         scan(store, [moved], at: now.addingTimeInterval(90))
         XCTAssertTrue(app.live(notice).buttons.isEmpty)
-        XCTAssertFalse(app.invoke("ignore", for: notice))
+        XCTAssertFalse(app.invoke("decided.ignore", for: notice))
 
         let location = "PLACE_MARKER", notes = "NOTES_MARKER https://meet.google.com/LINK_MARKER?note=NOTES_MARKER"
         let calendarEvent = Store.Meeting(key: "private-identifier|\(MeetingNotices.seconds(now))", title: "Standup", start: now,

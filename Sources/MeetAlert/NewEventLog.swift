@@ -128,7 +128,6 @@ struct EventDecision: Codable, Equatable, Identifiable {
     var date: Date
     var told: Bool
     var basis: String?  // EventIdentity.basis when it was made
-    var agentTool: AgentTool? = nil  // who decided, including when the card is first shown after a restart
 }
 
 struct NewEventLog: Codable, Equatable {
@@ -231,7 +230,6 @@ struct NewEventLog: Codable, Equatable {
             if isAnother {
                 (decisions[index].action, decisions[index].maker, decisions[index].told) = (.alert, .nobody, true)
                 decisions[index].reason = "It changed after the agent ignored it."
-                decisions[index].agentTool = nil
             }
         }
 
@@ -248,12 +246,12 @@ struct NewEventLog: Codable, Equatable {
     }
 
     mutating func record(_ event: NewEvent, action: EventDecision.Action, maker: EventDecision.Maker,
-                         reason: String, told: Bool, now: Date, agentTool: AgentTool? = nil) {
+                         reason: String, told: Bool, now: Date) {
         let ids = event.ids.union([event.id])
         decisions.removeAll { ids.contains($0.id) }
         decisions.insert(EventDecision(id: event.id, ids: ids, title: event.title, calendarTitle: event.calendarTitle,
                                        start: event.start, end: event.end, isRepeating: event.isRepeating,
-                                       action: action, maker: maker, reason: reason, date: now, told: told, basis: event.basis, agentTool: agentTool),
+                                       action: action, maker: maker, reason: reason, date: now, told: told, basis: event.basis),
                          at: decisions.firstIndex { $0.date <= now } ?? decisions.endIndex)
         markSeen(event, now: now)
     }
@@ -263,7 +261,6 @@ struct NewEventLog: Codable, Equatable {
         var decision = decisions.remove(at: index)
         decision.action = action
         decision.maker = .user
-        decision.agentTool = nil
         decision.date = now
         decision.told = true
         decisions.insert(decision, at: decisions.firstIndex { $0.date <= now } ?? decisions.endIndex)

@@ -42,8 +42,11 @@ enum MeetingNotices {
                            refs: times(meeting.start, meeting.end))
     }
 
+    /// As an entry keeps it (the kit cuts long titles).
+    static func eventTitle(_ title: String) -> String { NoticeEntry(kind: "newEvent", title: "New event: \(title)").title }
+
     @MainActor static func entry(_ event: NewEvent) -> NoticeEntry {
-        NoticeEntry(id: eventID(event.id), kind: "newEvent", title: "New event: \(event.title)",
+        NoticeEntry(id: eventID(event.id), kind: "newEvent", title: eventTitle(event.title),
                     place: NewEventPanel.when(event), refs: times(event.start, event.end))
     }
 
@@ -107,6 +110,8 @@ enum MeetingNotices {
             return "\(step.name ?? "The agent") chose \(step.code == "alert" ? "Alert" : "Ignore")"
         case (.phoneSent, "again"): return "Sent to your phone again"
         case (.phoneFailed, "again"): return "Could not send to your phone again"
+        case (.timedOut, "over"): return "Over before it came back"
+        case (.resolved, "filtered"): return "Your settings ignore it now"
         case (.resolved, "gone"): return "It is no longer in your calendar"
         default: return nil
         }
